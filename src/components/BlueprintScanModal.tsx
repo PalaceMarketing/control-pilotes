@@ -5,6 +5,8 @@ import {
   FileUp,
   Loader2,
   MapPin,
+  Maximize2,
+  Minus,
   Plus,
   RotateCw,
   ScanLine,
@@ -92,8 +94,34 @@ export function BlueprintScanModal({
   const [mostrarEtiquetas, setMostrarEtiquetas] = useState(true);
   const [aplicando, setAplicando] = useState(false);
 
+  const [modalView, setModalView] = useState({ zoom: 1, x: 0, y: 0 });
+  const [arrastrandoModal, setArrastrandoModal] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const modalStageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const modalViewRef = useRef(modalView);
+  useEffect(() => {
+    modalViewRef.current = modalView;
+  }, [modalView]);
+  const modalPointersRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map()
+  );
+  const modalDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    panX: number;
+    panY: number;
+  } | null>(null);
+  const modalPinchRef = useRef<{
+    startDist: number;
+    startZoom: number;
+    startPanX: number;
+    startPanY: number;
+    startMidX: number;
+    startMidY: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!abierto) return;
@@ -105,6 +133,66 @@ export function BlueprintScanModal({
       activo = false;
     };
   }, [abierto]);
+
+  useEffect(() => {
+    const stage = modalStageRef.current;
+    if (!abierto || !stage || !archivoNombre) return;
+
+    const clampModalZoom = (z: number) =>
+      Math.min(4.5, Math.max(0.9, Number(z.toFixed(3))));
+
+    function onWheel(e: WheelEvent) {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = stage!.getBoundingClientRect();
+      const cx = e.clientX - (rect.left + rect.width / 2);
+      const cy = e.clientY - (rect.top + rect.height / 2);
+      const intensity = e.ctrlKey ? 0.012 : 0.0022;
+      const factor = Math.exp(-e.deltaY * intensity);
+
+      setModalView((prev) => {
+        const nextZoom = clampModalZoom(prev.zoom * factor);
+        if (nextZoom <= 1.01 && prev.zoom >= nextZoom) {
+          return { zoom: nextZoom, x: 0, y: 0 };
+        }
+        const bx = (cx - prev.x) / prev.zoom;
+        const by = (cy - prev.y) / prev.zoom;
+        return {
+          zoom: nextZoom,
+          x: cx - bx * nextZoom,
+          y: cy - by * nextZoom,
+        };
+      });
+    }
+
+    function preventGesture(e: Event) {
+      e.preventDefault();
+    }
+
+    function onTouchMove(e: TouchEvent) {
+      if (e.touches.length >= 2) e.preventDefault();
+    }
+
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    stage.addEventListener('touchmove', onTouchMove, { passive: false });
+    stage.addEventListener('gesturestart', preventGesture, {
+      passive: false,
+    } as AddEventListenerOptions);
+    stage.addEventListener('gesturechange', preventGesture, {
+      passive: false,
+    } as AddEventListenerOptions);
+    stage.addEventListener('gestureend', preventGesture, {
+      passive: false,
+    } as AddEventListenerOptions);
+
+    return () => {
+      stage.removeEventListener('wheel', onWheel);
+      stage.removeEventListener('touchmove', onTouchMove);
+      stage.removeEventListener('gesturestart', preventGesture);
+      stage.removeEventListener('gesturechange', preventGesture);
+      stage.removeEventListener('gestureend', preventGesture);
+    };
+  }, [abierto, archivoNombre, renderizandoPdf]);
 
   if (!abierto) return null;
 
@@ -641,6 +729,54 @@ export function BlueprintScanModal({
                       {modoManual ? 'Clic en el plano...' : 'Agregar pin'}
                     </span>
                   </button>
+
+                  {archivoNombre ? (
+                    <div className="inline-flex items-center bg-white rounded-lg border border-slate-300 overflow-hidden">
+                      <button
+                        type="button"
+                        aria-label="Alejar previsualización"
+                        onClick={() =>
+                          setModalView((p) => {
+                            const next = Math.max(0.9, Number((p.zoom - 0.35).toFixed(2)));
+                            return next <= 1
+                              ? { zoom: next, x: 0, y: 0 }
+                              : { zoom: next, x: p.x * (next / p.zoom), y: p.y * (next / p.zoom) };
+                          })
+                        }
+                        className="p-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="font-mono-tech text-[11px] font-bold text-[#0F172A] px-1.5 border-x border-slate-200 select-none">
+                        {Math.round(modalView.zoom * 100)}%
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Acercar previsualización"
+                        onClick={() =>
+                          setModalView((p) => {
+                            const next = Math.min(4.5, Number((p.zoom + 0.35).toFixed(2)));
+                            return {
+                              zoom: next,
+                              x: p.x * (next / p.zoom),
+                              y: p.y * (next / p.zoom),
+                            };
+                          })
+                        }
+                        className="p-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Ajustar previsualización"
+                        onClick={() => setModalView({ zoom: 1, x: 0, y: 0 })}
+                        className="p-1.5 text-slate-700 hover:bg-slate-100 border-l border-slate-200 cursor-pointer"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
@@ -655,123 +791,257 @@ export function BlueprintScanModal({
                   </p>
                 </div>
               ) : archivoNombre ? (
-                <div className="flex justify-center bg-slate-100/80 p-2 rounded-xl border border-slate-200">
+                <div
+                  ref={modalStageRef}
+                  onPointerDown={(e) => {
+                    if (modoManual) return;
+                    if ((e.target as HTMLElement).closest('button[data-modal-pin="true"]')) {
+                      return;
+                    }
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    modalPointersRef.current.set(e.pointerId, {
+                      x: e.clientX,
+                      y: e.clientY,
+                    });
+                    if (modalPointersRef.current.size === 2) {
+                      modalDragRef.current = null;
+                      const pts = Array.from(modalPointersRef.current.values());
+                      modalPinchRef.current = {
+                        startDist: Math.max(
+                          10,
+                          Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
+                        ),
+                        startZoom: modalViewRef.current.zoom,
+                        startPanX: modalViewRef.current.x,
+                        startPanY: modalViewRef.current.y,
+                        startMidX: (pts[0].x + pts[1].x) / 2,
+                        startMidY: (pts[0].y + pts[1].y) / 2,
+                      };
+                      setArrastrandoModal(true);
+                    } else if (modalPointersRef.current.size === 1) {
+                      modalPinchRef.current = null;
+                      modalDragRef.current = {
+                        pointerId: e.pointerId,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        panX: modalViewRef.current.x,
+                        panY: modalViewRef.current.y,
+                      };
+                      setArrastrandoModal(true);
+                    }
+                  }}
+                  onPointerMove={(e) => {
+                    if (!modalPointersRef.current.has(e.pointerId)) return;
+                    modalPointersRef.current.set(e.pointerId, {
+                      x: e.clientX,
+                      y: e.clientY,
+                    });
+                    if (
+                      modalPointersRef.current.size === 2 &&
+                      modalPinchRef.current &&
+                      modalStageRef.current
+                    ) {
+                      const pts = Array.from(modalPointersRef.current.values());
+                      const dist = Math.hypot(
+                        pts[1].x - pts[0].x,
+                        pts[1].y - pts[0].y
+                      );
+                      const midX = (pts[0].x + pts[1].x) / 2;
+                      const midY = (pts[0].y + pts[1].y) / 2;
+                      const pinch = modalPinchRef.current;
+                      const rect = modalStageRef.current.getBoundingClientRect();
+                      const startCx = pinch.startMidX - (rect.left + rect.width / 2);
+                      const startCy = pinch.startMidY - (rect.top + rect.height / 2);
+                      const currCx = midX - (rect.left + rect.width / 2);
+                      const currCy = midY - (rect.top + rect.height / 2);
+                      const nextZoom = Math.min(
+                        4.5,
+                        Math.max(
+                          0.9,
+                          Number(
+                            (pinch.startZoom * (dist / pinch.startDist)).toFixed(3)
+                          )
+                        )
+                      );
+                      const bx = (startCx - pinch.startPanX) / pinch.startZoom;
+                      const by = (startCy - pinch.startPanY) / pinch.startZoom;
+                      setModalView({
+                        zoom: nextZoom,
+                        x: currCx - bx * nextZoom,
+                        y: currCy - by * nextZoom,
+                      });
+                      return;
+                    }
+                    const drag = modalDragRef.current;
+                    if (drag && drag.pointerId === e.pointerId) {
+                      setModalView((p) => ({
+                        ...p,
+                        x: drag.panX + (e.clientX - drag.startX),
+                        y: drag.panY + (e.clientY - drag.startY),
+                      }));
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    modalPointersRef.current.delete(e.pointerId);
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    }
+                    if (modalPointersRef.current.size < 2) {
+                      modalPinchRef.current = null;
+                    }
+                    if (modalPointersRef.current.size === 0) {
+                      modalDragRef.current = null;
+                      setArrastrandoModal(false);
+                    }
+                  }}
+                  onPointerCancel={(e) => {
+                    modalPointersRef.current.delete(e.pointerId);
+                    modalPinchRef.current = null;
+                    modalDragRef.current = null;
+                    setArrastrandoModal(false);
+                  }}
+                  className={`flex justify-center items-center bg-slate-100/80 p-2 rounded-xl border border-slate-200 overflow-hidden touch-none overscroll-contain select-none ${
+                    modoManual
+                      ? 'cursor-crosshair'
+                      : arrastrandoModal
+                        ? 'cursor-grabbing'
+                        : 'cursor-grab'
+                  }`}
+                >
                   <div
-                    ref={canvasRef}
-                    onClick={handleClickCanvas}
+                    className="w-full flex justify-center origin-center will-change-transform"
                     style={{
-                      aspectRatio: String(aspectRatio),
-                      width: `min(100%, calc(56vh * ${aspectRatio}))`,
+                      transform: `translate3d(${modalView.x}px, ${modalView.y}px, 0) scale(${modalView.zoom})`,
+                      transition: arrastrandoModal ? 'none' : 'transform 100ms ease-out',
                     }}
-                    className={`relative rounded-lg overflow-hidden border border-slate-300 bg-white ${
-                      modoManual ? 'cursor-crosshair ring-2 ring-[#F59E0B]' : ''
-                    }`}
                   >
-                    {tieneVistaReal && previewUrl ? (
-                      <img
-                        src={previewUrl}
-                        alt={`Plano real ${archivoNombre}`}
-                        className="w-full h-full object-contain bg-white select-none pointer-events-none"
-                      />
-                    ) : (
-                      <SvgPdfSimulado nombreArchivo={archivoNombre} />
-                    )}
+                    <div
+                      ref={canvasRef}
+                      onClick={handleClickCanvas}
+                      style={{
+                        aspectRatio: String(aspectRatio),
+                        width: `min(100%, calc(56vh * ${aspectRatio}))`,
+                      }}
+                      className={`relative rounded-lg overflow-hidden border border-slate-300 bg-white ${
+                        modoManual ? 'cursor-crosshair ring-2 ring-[#F59E0B]' : ''
+                      }`}
+                    >
+                      {tieneVistaReal && previewUrl ? (
+                        <img
+                          src={previewUrl}
+                          alt={`Plano real ${archivoNombre}`}
+                          draggable={false}
+                          className="w-full h-full object-contain bg-white select-none pointer-events-none"
+                        />
+                      ) : (
+                        <SvgPdfSimulado nombreArchivo={archivoNombre} />
+                      )}
 
-                    {/* Haz de escaneo IA animado */}
-                    {escaneando ? (
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-x-0 h-1 bg-[#F59E0B] shadow-[0_0_24px_6px_rgba(245,158,11,0.75)] animate-scan-beam pointer-events-none z-20"
-                      />
-                    ) : null}
+                      {/* Haz de escaneo IA animado */}
+                      {escaneando ? (
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-x-0 h-1 bg-[#F59E0B] shadow-[0_0_24px_6px_rgba(245,158,11,0.75)] animate-scan-beam pointer-events-none z-20"
+                        />
+                      ) : null}
 
-                    {/* Marcadores compactos translúcidos arrastrables sobre el plano */}
-                    {pines.map((pin) => {
-                      const activo = pin.tempId === pinSeleccionadoId;
-                      const codigoCorto = acortarCodigoPilote(pin.codigo);
-                      return (
-                        <button
-                          key={pin.tempId}
-                          type="button"
-                          onPointerDown={(e) => {
-                            if (modoManual) return;
-                            e.stopPropagation();
-                            setPinSeleccionadoId(pin.tempId);
-                            const el = e.currentTarget;
-                            el.setPointerCapture(e.pointerId);
-                          }}
-                          onPointerMove={(e) => {
-                            if (
-                              !e.currentTarget.hasPointerCapture(e.pointerId) ||
-                              !canvasRef.current
-                            ) {
-                              return;
-                            }
-                            const rect = canvasRef.current.getBoundingClientRect();
-                            const nx = Math.max(
-                              2,
-                              Math.min(
-                                98,
-                                ((e.clientX - rect.left) / rect.width) * 100
-                              )
-                            );
-                            const ny = Math.max(
-                              2,
-                              Math.min(
-                                98,
-                                ((e.clientY - rect.top) / rect.height) * 100
-                              )
-                            );
-                            setPines((prev) =>
-                              prev.map((item) =>
-                                item.tempId === pin.tempId
-                                  ? {
-                                      ...item,
-                                      pos_x: Number(nx.toFixed(2)),
-                                      pos_y: Number(ny.toFixed(2)),
-                                    }
-                                  : item
-                              )
-                            );
-                          }}
-                          onPointerUp={(e) => {
-                            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                              e.currentTarget.releasePointerCapture(e.pointerId);
-                            }
-                          }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPinSeleccionadoId(pin.tempId);
-                          }}
-                          style={{ left: `${pin.pos_x}%`, top: `${pin.pos_y}%` }}
-                          title={`Arrastrá ${codigoCorto} para ajustar su posición exacta`}
-                          className={`group absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-full bg-transparent touch-none cursor-grab active:cursor-grabbing ${
-                            activo ? 'z-30' : 'z-10 hover:z-20'
-                          }`}
-                        >
-                          <span
-                            className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center transition-transform ${
-                              activo
-                                ? 'border-[#0F172A] bg-amber-400/45 scale-125 ring-2 ring-[#F59E0B]'
-                                : 'border-amber-600 bg-amber-400/22 group-hover:scale-120'
+                      {/* Marcadores compactos translúcidos arrastrables sobre el plano */}
+                      {pines.map((pin) => {
+                        const activo = pin.tempId === pinSeleccionadoId;
+                        const codigoCorto = acortarCodigoPilote(pin.codigo);
+                        const modalPinScale =
+                          modalView.zoom > 1
+                            ? Number((1 / Math.pow(modalView.zoom, 0.48)).toFixed(3))
+                            : 1;
+                        return (
+                          <button
+                            key={pin.tempId}
+                            type="button"
+                            data-modal-pin="true"
+                            onPointerDown={(e) => {
+                              if (modoManual) return;
+                              e.stopPropagation();
+                              setPinSeleccionadoId(pin.tempId);
+                              e.currentTarget.setPointerCapture(e.pointerId);
+                            }}
+                            onPointerMove={(e) => {
+                              if (
+                                !e.currentTarget.hasPointerCapture(e.pointerId) ||
+                                !canvasRef.current
+                              ) {
+                                return;
+                              }
+                              const rect =
+                                canvasRef.current.getBoundingClientRect();
+                              const nx = Math.max(
+                                2,
+                                Math.min(
+                                  98,
+                                  ((e.clientX - rect.left) / rect.width) * 100
+                                )
+                              );
+                              const ny = Math.max(
+                                2,
+                                Math.min(
+                                  98,
+                                  ((e.clientY - rect.top) / rect.height) * 100
+                                )
+                              );
+                              setPines((prev) =>
+                                prev.map((item) =>
+                                  item.tempId === pin.tempId
+                                    ? {
+                                        ...item,
+                                        pos_x: Number(nx.toFixed(2)),
+                                        pos_y: Number(ny.toFixed(2)),
+                                      }
+                                    : item
+                                )
+                              );
+                            }}
+                            onPointerUp={(e) => {
+                              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                                e.currentTarget.releasePointerCapture(e.pointerId);
+                              }
+                            }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPinSeleccionadoId(pin.tempId);
+                            }}
+                            style={{
+                              left: `${pin.pos_x}%`,
+                              top: `${pin.pos_y}%`,
+                              transform: `translate(-50%, -50%) scale(${modalPinScale})`,
+                            }}
+                            title={`Arrastrá ${codigoCorto} para ajustar su posición exacta`}
+                            className={`group absolute w-7 h-7 flex items-center justify-center rounded-full bg-transparent touch-none cursor-grab active:cursor-grabbing ${
+                              activo ? 'z-30' : 'z-10 hover:z-20'
                             }`}
                           >
-                            <span className="w-[2.5px] h-[2.5px] rounded-full bg-[#0F172A]" />
-                          </span>
-                          {mostrarEtiquetas || activo ? (
                             <span
-                              className={`pointer-events-none absolute top-[calc(50%+9px)] left-1/2 -translate-x-1/2 font-mono-tech text-[9px] leading-none font-bold px-1 py-[1px] rounded-[3px] whitespace-nowrap border shadow-xs ${
+                              className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center transition-transform ${
                                 activo
-                                  ? 'bg-[#0F172A] text-[#F59E0B] border-[#0F172A]'
-                                  : 'bg-white/90 text-[#0F172A] border-slate-300/80'
+                                  ? 'border-[#0F172A] bg-amber-400/45 scale-125 ring-2 ring-[#F59E0B]'
+                                  : 'border-amber-600 bg-amber-400/22 group-hover:scale-120'
                               }`}
                             >
-                              {codigoCorto}
+                              <span className="w-[2.5px] h-[2.5px] rounded-full bg-[#0F172A]" />
                             </span>
-                          ) : null}
-                        </button>
-                      );
-                    })}
+                            {mostrarEtiquetas || activo ? (
+                              <span
+                                className={`pointer-events-none absolute top-[calc(50%+9px)] left-1/2 -translate-x-1/2 font-mono-tech text-[9px] leading-none font-bold px-1 py-[1px] rounded-[3px] whitespace-nowrap border shadow-xs ${
+                                  activo
+                                    ? 'bg-[#0F172A] text-[#F59E0B] border-[#0F172A]'
+                                    : 'bg-white/90 text-[#0F172A] border-slate-300/80'
+                                }`}
+                              >
+                                {codigoCorto}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               ) : (

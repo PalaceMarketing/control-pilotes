@@ -24,6 +24,11 @@
     min-height: 100dvh;
     background-color: #F8FAFC;
     color: #0F172A;
+    touch-action: manipulation;
+  }
+
+  button {
+    touch-action: manipulation;
   }
 }
 

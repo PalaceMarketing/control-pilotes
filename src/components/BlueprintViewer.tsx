@@ -8,7 +8,7 @@ import {
   RotateCw,
   Tag,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   EstadoPilote,
   PiloteConRegistro,
@@ -37,8 +37,12 @@ interface BlueprintViewerProps {
 }
 
 const MIN_ZOOM = 0.85;
-const MAX_ZOOM = 4.0;
+const MAX_ZOOM = 5.0;
 const ZOOM_STEP = 0.35;
+
+function clampZoom(val: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(val.toFixed(3))));
+}
 
 export function BlueprintViewer({
   plano,
@@ -48,8 +52,7 @@ export function BlueprintViewer({
   onAgregarPinEnCoordenada,
   onRotarPlano,
 }: BlueprintViewerProps) {
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
   const [arrastrando, setArrastrando] = useState(false);
   const [filtroEstado, setFiltroEstado] = useState<EstadoPilote | 'todos'>('todos');
   const [modoAgregarPin, setModoAgregarPin] = useState(false);
@@ -60,19 +63,102 @@ export function BlueprintViewer({
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const blueprintBoxRef = useRef<HTMLDivElement | null>(null);
-  const dragOriginRef = useRef<{
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  // Seguimiento de punteros activos (mouse + 1 o 2 dedos táctiles)
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const singleDragRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
     panX: number;
     panY: number;
-    moved: boolean;
+  } | null>(null);
+  const pinchRef = useRef<{
+    startDist: number;
+    startZoom: number;
+    startPanX: number;
+    startPanY: number;
+    startMidX: number;
+    startMidY: number;
   } | null>(null);
 
   const rotacion: RotacionPlano = plano.rotacion_grados ?? rotacionLocal;
   const esRotacionImpar = rotacion === 90 || rotacion === 270;
   const aspectBase = plano.aspect_ratio > 0 ? plano.aspect_ratio : 1000 / 720;
   const aspectEfectivo = esRotacionImpar ? 1 / aspectBase : aspectBase;
+
+  // Listeners nativos NO PASIVOS sobre el contenedor del plano para que
+  // rueda del mouse, pinch del trackpad (ctrl+wheel) y pinch en iOS Safari
+  // hagan zoom EXCLUSIVAMENTE en el plano y NUNCA en toda la página.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    function handleNativeWheel(e: WheelEvent) {
+      // Capturar siempre rueda y pinch del trackpad sobre el visor
+      e.preventDefault();
+      e.stopPropagation();
+
+      const rect = stage!.getBoundingClientRect();
+      const cx = e.clientX - (rect.left + rect.width / 2);
+      const cy = e.clientY - (rect.top + rect.height / 2);
+
+      // Factor suave tanto para trackpad pinch (ctrlKey) como para rueda del mouse
+      const intensity = e.ctrlKey ? 0.012 : 0.0022;
+      const factor = Math.exp(-e.deltaY * intensity);
+
+      setView((prev) => {
+        const nextZoom = clampZoom(prev.zoom * factor);
+        if (nextZoom <= 1.01 && prev.zoom >= nextZoom) {
+          return { zoom: nextZoom, x: 0, y: 0 };
+        }
+        const bx = (cx - prev.x) / prev.zoom;
+        const by = (cy - prev.y) / prev.zoom;
+        return {
+          zoom: nextZoom,
+          x: cx - bx * nextZoom,
+          y: cy - by * nextZoom,
+        };
+      });
+    }
+
+    function preventSafariGesture(e: Event) {
+      e.preventDefault();
+    }
+
+    function handleTouchMovePrevent(e: TouchEvent) {
+      // En móviles (iOS Safari / Android Chrome), impedir que 2 dedos hagan zoom a la página
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+      }
+    }
+
+    stage.addEventListener('wheel', handleNativeWheel, { passive: false });
+    stage.addEventListener('touchmove', handleTouchMovePrevent, {
+      passive: false,
+    });
+    stage.addEventListener('gesturestart', preventSafariGesture, {
+      passive: false,
+    } as AddEventListenerOptions);
+    stage.addEventListener('gesturechange', preventSafariGesture, {
+      passive: false,
+    } as AddEventListenerOptions);
+    stage.addEventListener('gestureend', preventSafariGesture, {
+      passive: false,
+    } as AddEventListenerOptions);
+
+    return () => {
+      stage.removeEventListener('wheel', handleNativeWheel);
+      stage.removeEventListener('touchmove', handleTouchMovePrevent);
+      stage.removeEventListener('gesturestart', preventSafariGesture);
+      stage.removeEventListener('gesturechange', preventSafariGesture);
+      stage.removeEventListener('gestureend', preventSafariGesture);
+    };
+  }, []);
 
   const conteos: Record<EstadoPilote, number> = {
     pendiente: 0,
@@ -85,26 +171,38 @@ export function BlueprintViewer({
   }
 
   function handleZoomIn() {
-    setZoom((z) => Math.min(MAX_ZOOM, Number((z + ZOOM_STEP).toFixed(2))));
+    setView((prev) => {
+      const nextZoom = clampZoom(prev.zoom + ZOOM_STEP);
+      const ratio = nextZoom / prev.zoom;
+      return {
+        zoom: nextZoom,
+        x: prev.x * ratio,
+        y: prev.y * ratio,
+      };
+    });
   }
 
   function handleZoomOut() {
-    setZoom((z) => {
-      const next = Math.max(MIN_ZOOM, Number((z - ZOOM_STEP).toFixed(2)));
-      if (next <= 1) setPan({ x: 0, y: 0 });
-      return next;
+    setView((prev) => {
+      const nextZoom = clampZoom(prev.zoom - ZOOM_STEP);
+      if (nextZoom <= 1) return { zoom: nextZoom, x: 0, y: 0 };
+      const ratio = nextZoom / prev.zoom;
+      return {
+        zoom: nextZoom,
+        x: prev.x * ratio,
+        y: prev.y * ratio,
+      };
     });
   }
 
   function handleResetView() {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
+    setView({ zoom: 1, x: 0, y: 0 });
   }
 
   function handleRotar90() {
     const siguiente = (((rotacion + 90) % 360) as RotacionPlano);
     setRotacionLocal(siguiente);
-    setPan({ x: 0, y: 0 });
+    setView((prev) => ({ ...prev, x: 0, y: 0 }));
     onRotarPlano?.(siguiente);
   }
 
@@ -115,56 +213,108 @@ export function BlueprintViewer({
     }
 
     e.currentTarget.setPointerCapture(e.pointerId);
-    dragOriginRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      panX: pan.x,
-      panY: pan.y,
-      moved: false,
-    };
-    setArrastrando(true);
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointersRef.current.size === 2) {
+      // Iniciar gesto pinch con 2 dedos exclusivamente sobre el plano
+      singleDragRef.current = null;
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      pinchRef.current = {
+        startDist: Math.max(dist, 10),
+        startZoom: viewRef.current.zoom,
+        startPanX: viewRef.current.x,
+        startPanY: viewRef.current.y,
+        startMidX: midX,
+        startMidY: midY,
+      };
+      setArrastrando(true);
+      return;
+    }
+
+    if (pointersRef.current.size === 1) {
+      pinchRef.current = null;
+      singleDragRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        panX: viewRef.current.x,
+        panY: viewRef.current.y,
+      };
+      setArrastrando(true);
+    }
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    const origin = dragOriginRef.current;
-    if (!origin || origin.pointerId !== e.pointerId) return;
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    const dx = e.clientX - origin.startX;
-    const dy = e.clientY - origin.startY;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
-      origin.moved = true;
+    // Gesto de 2 dedos: zoom focal + desplazamiento simultáneo
+    if (pointersRef.current.size === 2 && pinchRef.current && stageRef.current) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+
+      const pinch = pinchRef.current;
+      const rect = stageRef.current.getBoundingClientRect();
+      const startCx = pinch.startMidX - (rect.left + rect.width / 2);
+      const startCy = pinch.startMidY - (rect.top + rect.height / 2);
+      const currCx = midX - (rect.left + rect.width / 2);
+      const currCy = midY - (rect.top + rect.height / 2);
+
+      const nextZoom = clampZoom(pinch.startZoom * (dist / pinch.startDist));
+      const bx = (startCx - pinch.startPanX) / pinch.startZoom;
+      const by = (startCy - pinch.startPanY) / pinch.startZoom;
+
+      setView({
+        zoom: nextZoom,
+        x: currCx - bx * nextZoom,
+        y: currCy - by * nextZoom,
+      });
+      return;
     }
 
-    setPan({
-      x: origin.panX + dx,
-      y: origin.panY + dy,
-    });
-  }
-
-  function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
-    const origin = dragOriginRef.current;
-    if (origin && origin.pointerId === e.pointerId) {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-      dragOriginRef.current = null;
-      setArrastrando(false);
+    // Arrastre con 1 dedo o mouse
+    const drag = singleDragRef.current;
+    if (drag && drag.pointerId === e.pointerId) {
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      setView((prev) => ({
+        ...prev,
+        x: drag.panX + dx,
+        y: drag.panY + dy,
+      }));
     }
   }
 
-  function handleWheel(e: React.WheelEvent<HTMLDivElement>) {
-    if (!e.ctrlKey && zoom === 1) return;
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.2 : -0.2;
-    setZoom((z) => {
-      const next = Math.min(
-        MAX_ZOOM,
-        Math.max(MIN_ZOOM, Number((z + delta).toFixed(2)))
-      );
-      if (next <= 1) setPan({ x: 0, y: 0 });
-      return next;
-    });
+  function handlePointerEnd(e: React.PointerEvent<HTMLDivElement>) {
+    pointersRef.current.delete(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+
+    if (pointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
+
+    if (pointersRef.current.size === 1) {
+      // Transición limpia de 2 dedos -> 1 dedo sin saltos
+      const [remId, remPt] = Array.from(pointersRef.current.entries())[0];
+      singleDragRef.current = {
+        pointerId: remId,
+        startX: remPt.x,
+        startY: remPt.y,
+        panX: viewRef.current.x,
+        panY: viewRef.current.y,
+      };
+      return;
+    }
+
+    singleDragRef.current = null;
+    setArrastrando(false);
   }
 
   function handleBlueprintClick(e: React.MouseEvent<HTMLDivElement>) {
@@ -185,9 +335,12 @@ export function BlueprintViewer({
     setModoAgregarPin(false);
   }
 
+  const { zoom, x: panX, y: panY } = view;
+
   // Compensación suave al hacer zoom: al acercar en celular los pines se mantienen
   // nítidos y compactos para separar pozos cercanos sin pisarse.
-  const pinVisualScale = zoom > 1 ? Number((1 / Math.pow(zoom, 0.45)).toFixed(3)) : 1;
+  const pinVisualScale =
+    zoom > 1 ? Number((1 / Math.pow(zoom, 0.48)).toFixed(3)) : 1;
 
   const tieneImagenReal =
     (plano.tipo_fuente === 'imagen' || plano.tipo_fuente === 'pdf_renderizado') &&
@@ -197,7 +350,6 @@ export function BlueprintViewer({
     (p) => p.registro.estado === 'observado' || p.registro.estado === 'en_proceso'
   );
 
-  // Estilo exacto del plano interior para llenar 100% sin deformarse al rotar 90°/270°
   const fondoStyle: React.CSSProperties = esRotacionImpar
     ? {
         position: 'absolute',
@@ -246,7 +398,6 @@ export function BlueprintViewer({
 
           {/* Controles: Solo puntos, Rotar 90°, Agregar pin, Zoom */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {/* Toggle Mostrar/Ocultar etiquetas (Solo puntos) */}
             <button
               id="btn-toggle-etiquetas"
               type="button"
@@ -267,7 +418,6 @@ export function BlueprintViewer({
               <span>{mostrarEtiquetas ? 'Solo puntos' : 'Ver etiquetas'}</span>
             </button>
 
-            {/* Botón Rotar 90° */}
             <button
               id="btn-rotar-90"
               type="button"
@@ -307,7 +457,6 @@ export function BlueprintViewer({
               </button>
             ) : null}
 
-            {/* Controles de zoom */}
             <div className="inline-flex items-center bg-white rounded-lg border border-slate-300 shadow-xs overflow-hidden">
               <button
                 id="btn-zoom-out"
@@ -319,7 +468,10 @@ export function BlueprintViewer({
               >
                 <Minus className="w-4 h-4" />
               </button>
-              <span className="font-mono-tech text-xs font-bold text-[#0F172A] px-2 min-w-[46px] text-center border-x border-slate-200 select-none">
+              <span
+                id="zoom-porcentaje"
+                className="font-mono-tech text-xs font-bold text-[#0F172A] px-2 min-w-[46px] text-center border-x border-slate-200 select-none"
+              >
                 {Math.round(zoom * 100)}%
               </span>
               <button
@@ -363,15 +515,15 @@ export function BlueprintViewer({
           </div>
         ) : null}
 
-        {/* Área interactiva de plano + marcadores compactos calibrados en % */}
+        {/* Área interactiva de plano aislada: wheel / pinch / drag solo afectan al plano */}
         <div
+          id="visor-plano-stage"
           ref={stageRef}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          onWheel={handleWheel}
-          className={`relative w-full bg-slate-100 overflow-hidden touch-none select-none ${
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          className={`relative w-full bg-slate-100 overflow-hidden touch-none overscroll-contain select-none ${
             modoAgregarPin
               ? 'cursor-crosshair'
               : arrastrando
@@ -381,10 +533,10 @@ export function BlueprintViewer({
         >
           <div className="p-2 sm:p-4 flex items-center justify-center min-h-[360px] sm:min-h-[500px] lg:min-h-[600px]">
             <div
-              className="w-full max-w-[980px] transition-transform duration-150 ease-out origin-center flex items-center justify-center"
+              className="w-full max-w-[980px] origin-center flex items-center justify-center will-change-transform"
               style={{
-                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
-                transitionProperty: arrastrando ? 'none' : 'transform',
+                transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoom})`,
+                transition: arrastrando ? 'none' : 'transform 120ms ease-out',
               }}
             >
               {/* Contenedor calibrado: garantiza la relación de aspecto real exacta en cualquier pantalla y rotación */}
@@ -451,7 +603,6 @@ export function BlueprintViewer({
                           seleccionado ? 'z-30' : 'z-10 hover:z-20'
                         } ${atenuado ? 'opacity-20' : 'opacity-100'}`}
                       >
-                        {/* Marcador visual fino: 16px, borde de estado y relleno semitransparente para ver la cruz/eje debajo */}
                         <span
                           className={`relative w-4 h-4 rounded-full border-2 flex items-center justify-center transition-transform duration-150 ${cfg.markerBorder} ${cfg.markerFill} ${
                             seleccionado
@@ -463,13 +614,10 @@ export function BlueprintViewer({
                               : ''
                           }`}
                         >
-                          {/* Punto central mínimo de precisión */}
                           <span
                             aria-hidden="true"
                             className={`w-[3px] h-[3px] rounded-full ${cfg.markerDot}`}
                           />
-
-                          {/* Micro-indicador de observado */}
                           {estado === 'observado' ? (
                             <span
                               aria-hidden="true"
@@ -478,7 +626,6 @@ export function BlueprintViewer({
                           ) : null}
                         </span>
 
-                        {/* Etiqueta compacta 9.5px debajo del círculo (ocultable con "Solo puntos") */}
                         {mostrarEtiquetas || seleccionado ? (
                           <span
                             data-pin-label="true"
@@ -492,7 +639,6 @@ export function BlueprintViewer({
                           </span>
                         ) : null}
 
-                        {/* Tooltip técnico rápido en escritorio */}
                         <span
                           role="tooltip"
                           className="pointer-events-none hidden sm:flex flex-col items-start gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap bg-[#0F172A] text-white text-[11px] font-sans font-medium px-2.5 py-1.5 rounded-lg shadow-lg border border-slate-700 z-40"
@@ -516,10 +662,12 @@ export function BlueprintViewer({
             </div>
           </div>
 
-          {/* Ayuda discreta de paneo */}
-          <div className="absolute bottom-2.5 left-3 pointer-events-none hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-white/90 backdrop-blur-xs px-2.5 py-1 rounded-full border border-slate-200 shadow-xs">
+          <div className="absolute bottom-2.5 left-3 pointer-events-none inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-white/90 backdrop-blur-xs px-2.5 py-1 rounded-full border border-slate-200 shadow-xs">
             <Hand className="w-3 h-3 text-slate-500" />
-            <span>Arrastrá para mover · + / - hasta 400% · Rotar 90°</span>
+            <span className="hidden sm:inline">
+              Rueda o pellizco sobre el plano para zoom · Arrastrá para mover
+            </span>
+            <span className="sm:hidden">Pellizcá el plano para zoom · Arrastrá</span>
           </div>
         </div>
 
