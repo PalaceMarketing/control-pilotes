@@ -1,7 +1,12 @@
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   CheckCircle2,
   Cpu,
+  Crosshair,
   FileUp,
   Loader2,
   MapPin,
@@ -31,6 +36,7 @@ import {
   rotarImagenDataUrl90,
   transformarCoordPorRotacion,
 } from '../utils/pdfRenderer';
+import { autocentrarPinesEnPlano } from '../utils/snapToBorehole';
 import { SvgPdfSimulado } from './SvgBlueprints';
 
 interface BlueprintScanModalProps {
@@ -96,10 +102,15 @@ export function BlueprintScanModal({
 
   const [modalView, setModalView] = useState({ zoom: 1, x: 0, y: 0 });
   const [arrastrandoModal, setArrastrandoModal] = useState(false);
+  const [centrandoPines, setCentrandoPines] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const modalStageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const previewUrlRef = useRef<string | null>(previewUrl);
+  useEffect(() => {
+    previewUrlRef.current = previewUrl;
+  }, [previewUrl]);
   const modalViewRef = useRef(modalView);
   useEffect(() => {
     modalViewRef.current = modalView;
@@ -392,18 +403,47 @@ export function BlueprintScanModal({
           }
         );
 
-        setProgresoEscaneo(100);
-        const detectados: PinBorrador[] = resultado.pilotes.map((p, i) => ({
+        setProgresoEscaneo(90);
+        setPasoEscaneo(
+          'Ajustando cada pin al centro exacto de los círculos del plano...'
+        );
+
+        let detectados: PinBorrador[] = resultado.pilotes.map((p, i) => ({
           ...p,
           codigo: acortarCodigoPilote(p.codigo),
           tempId: `gemini-${Date.now()}-${i}`,
         }));
 
+        let cantCentrados = 0;
+        const imgParaCentrar = previewUrlRef.current;
+        if (imgParaCentrar && detectados.length > 0) {
+          try {
+            const centrados = await autocentrarPinesEnPlano(
+              imgParaCentrar,
+              detectados,
+              3.8
+            );
+            detectados = detectados.map((pin, idx) => {
+              const res = centrados[idx];
+              if (res?.centrado) {
+                cantCentrados += 1;
+                return { ...pin, pos_x: res.pos_x, pos_y: res.pos_y };
+              }
+              return pin;
+            });
+          } catch {
+            // Si falla el ajuste óptico local, conservamos las coordenadas de Gemini
+          }
+        }
+
+        setProgresoEscaneo(100);
         setPines(detectados);
         setPinSeleccionadoId(detectados[0]?.tempId ?? null);
         setResumenIA(resultado.resumen);
         setPasoEscaneo(
-          `Gemini (${resultado.modelo}) detectó ${detectados.length} pozo${detectados.length === 1 ? '' : 's'}.`
+          cantCentrados > 0
+            ? `Gemini (${resultado.modelo}) detectó ${detectados.length} pozos · ${cantCentrados} centrados en círculos CAD.`
+            : `Gemini (${resultado.modelo}) detectó ${detectados.length} pozo${detectados.length === 1 ? '' : 's'}.`
         );
         setEscaneando(false);
         return;
@@ -480,6 +520,65 @@ export function BlueprintScanModal({
     if (!pinSeleccionadoId) return;
     setPines((prev) => prev.filter((p) => p.tempId !== pinSeleccionadoId));
     setPinSeleccionadoId(null);
+  }
+
+  async function handleAutocentrarTodos() {
+    if (!previewUrl || pines.length === 0 || centrandoPines) return;
+    setCentrandoPines(true);
+    try {
+      const resultados = await autocentrarPinesEnPlano(previewUrl, pines, 4.2);
+      let cant = 0;
+      setPines((prev) =>
+        prev.map((pin, idx) => {
+          const r = resultados[idx];
+          if (r?.centrado) {
+            cant += 1;
+            return { ...pin, pos_x: r.pos_x, pos_y: r.pos_y };
+          }
+          return pin;
+        })
+      );
+      setPasoEscaneo(
+        cant > 0
+          ? `Auto-centrado listo: ${cant} de ${pines.length} pozos alineados sobre círculos del plano.`
+          : 'No se detectaron círculos más cercanos alrededor de los pines actuales.'
+      );
+      setProgresoEscaneo(100);
+    } finally {
+      setCentrandoPines(false);
+    }
+  }
+
+  async function handleAutocentrarSeleccionado() {
+    if (!previewUrl || !pinSeleccionado || centrandoPines) return;
+    setCentrandoPines(true);
+    try {
+      const [res] = await autocentrarPinesEnPlano(
+        previewUrl,
+        [pinSeleccionado],
+        4.8
+      );
+      if (res?.centrado) {
+        actualizarPinSeleccionado({ pos_x: res.pos_x, pos_y: res.pos_y });
+        setPasoEscaneo(
+          `Pozo ${acortarCodigoPilote(pinSeleccionado.codigo)} centrado sobre el círculo del plano.`
+        );
+      }
+    } finally {
+      setCentrandoPines(false);
+    }
+  }
+
+  function nudgePinSeleccionado(dx: number, dy: number) {
+    if (!pinSeleccionado) return;
+    actualizarPinSeleccionado({
+      pos_x: Number(
+        Math.max(2, Math.min(98, pinSeleccionado.pos_x + dx)).toFixed(2)
+      ),
+      pos_y: Number(
+        Math.max(2, Math.min(98, pinSeleccionado.pos_y + dy)).toFixed(2)
+      ),
+    });
   }
 
   async function handleConfirmarAplicar() {
@@ -712,6 +811,22 @@ export function BlueprintScanModal({
                     <Tag className="w-3.5 h-3.5" />
                     <span>{mostrarEtiquetas ? 'Solo puntos' : 'Etiquetas'}</span>
                   </button>
+
+                  {tieneVistaReal && pines.length > 0 ? (
+                    <button
+                      id="btn-autocentrar-pines"
+                      type="button"
+                      disabled={centrandoPines || escaneando || renderizandoPdf}
+                      onClick={() => void handleAutocentrarTodos()}
+                      title="Centrar automáticamente todos los pines sobre el centro exacto de cada círculo del plano"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-emerald-500 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 cursor-pointer disabled:opacity-40 transition-colors"
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                      <span>
+                        {centrandoPines ? 'Centrando...' : 'Centrar pozos'}
+                      </span>
+                    </button>
+                  ) : null}
 
                   <button
                     id="btn-agregar-pin-manual-modal"
@@ -1152,18 +1267,68 @@ export function BlueprintScanModal({
                   </div>
 
                   {/* Ajuste fino de coordenadas X / Y en porcentaje */}
-                  <div className="pt-2 border-t border-slate-200 space-y-2">
+                  <div className="pt-2 border-t border-slate-200 space-y-2.5">
+                    {tieneVistaReal ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          id="btn-centrar-un-pozo"
+                          type="button"
+                          disabled={centrandoPines}
+                          onClick={() => void handleAutocentrarSeleccionado()}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white cursor-pointer transition-colors"
+                        >
+                          <Crosshair className="w-3.5 h-3.5" />
+                          <span>Centrar este pozo</span>
+                        </button>
+
+                        <div className="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                          <button
+                            type="button"
+                            aria-label="Mover a la izquierda"
+                            onClick={() => nudgePinSeleccionado(-0.2, 0)}
+                            className="p-1.5 rounded hover:bg-white text-slate-700 cursor-pointer"
+                          >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Mover arriba"
+                            onClick={() => nudgePinSeleccionado(0, -0.2)}
+                            className="p-1.5 rounded hover:bg-white text-slate-700 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Mover abajo"
+                            onClick={() => nudgePinSeleccionado(0, 0.2)}
+                            className="p-1.5 rounded hover:bg-white text-slate-700 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Mover a la derecha"
+                            onClick={() => nudgePinSeleccionado(0.2, 0)}
+                            className="p-1.5 rounded hover:bg-white text-slate-700 cursor-pointer"
+                          >
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+
                     <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
                       <span>Posición X (%)</span>
                       <span className="font-mono-tech text-[#0F172A]">
-                        {pinSeleccionado.pos_x.toFixed(1)}%
+                        {pinSeleccionado.pos_x.toFixed(2)}%
                       </span>
                     </div>
                     <input
                       type="range"
                       min={2}
                       max={98}
-                      step={0.2}
+                      step={0.1}
                       value={pinSeleccionado.pos_x}
                       onChange={(e) =>
                         actualizarPinSeleccionado({
@@ -1176,14 +1341,14 @@ export function BlueprintScanModal({
                     <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
                       <span>Posición Y (%)</span>
                       <span className="font-mono-tech text-[#0F172A]">
-                        {pinSeleccionado.pos_y.toFixed(1)}%
+                        {pinSeleccionado.pos_y.toFixed(2)}%
                       </span>
                     </div>
                     <input
                       type="range"
                       min={2}
                       max={98}
-                      step={0.2}
+                      step={0.1}
                       value={pinSeleccionado.pos_y}
                       onChange={(e) =>
                         actualizarPinSeleccionado({

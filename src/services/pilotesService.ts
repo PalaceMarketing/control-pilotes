@@ -295,6 +295,25 @@ export async function actualizarRotacionPlano(
   return actualizado;
 }
 
+export async function actualizarCoordenadasPilotes(
+  actualizaciones: Array<{ id: string; pos_x: number; pos_y: number }>
+): Promise<void> {
+  // Supabase: upsert / update pos_x, pos_y en tabla `pilotes`
+  if (actualizaciones.length === 0) return;
+  const db = leerSnapshot();
+  const mapa = new Map(actualizaciones.map((u) => [u.id, u]));
+  const pilotesActualizados = db.pilotes.map((p) => {
+    const upd = mapa.get(p.id);
+    if (!upd) return p;
+    return {
+      ...p,
+      pos_x: Number(upd.pos_x.toFixed(2)),
+      pos_y: Number(upd.pos_y.toFixed(2)),
+    };
+  });
+  guardarSnapshot({ ...db, pilotes: pilotesActualizados });
+}
+
 export async function reiniciarDatosDemo(): Promise<void> {
   const inicial = crearMockDatabaseInicial();
   guardarSnapshot(inicial);

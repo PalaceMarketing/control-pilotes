@@ -8,6 +8,7 @@ import { OfficeDashboard } from './components/OfficeDashboard';
 import { PiloteSheet } from './components/PiloteSheet';
 import { Toast, type ToastData } from './components/Toast';
 import {
+  actualizarCoordenadasPilotes,
   actualizarRotacionPlano,
   aplicarNuevoPlanoConPilotes,
   crearPiloteManual,
@@ -179,6 +180,24 @@ export default function App() {
     await actualizarRotacionPlano(planoActivo.id, nuevaRotacion);
   }
 
+  function handleActualizarCoordenadas(
+    actualizaciones: Array<{ id: string; pos_x: number; pos_y: number }>,
+    mensajeToast?: string
+  ) {
+    if (actualizaciones.length === 0) return;
+    const mapa = new Map(actualizaciones.map((u) => [u.id, u]));
+    setPilotes((prev) =>
+      prev.map((p) => {
+        const upd = mapa.get(p.id);
+        return upd ? { ...p, pos_x: upd.pos_x, pos_y: upd.pos_y } : p;
+      })
+    );
+    void actualizarCoordenadasPilotes(actualizaciones);
+    if (mensajeToast) {
+      mostrarToast('Calibración actualizada', mensajeToast);
+    }
+  }
+
   async function handleReiniciarDemo() {
     await reiniciarDatosDemo();
     const listaObras = await fetchObras();
@@ -232,6 +251,7 @@ export default function App() {
               setCoordenadaNuevoPin({ posX, posY })
             }
             onRotarPlano={handleRotarPlano}
+            onActualizarCoordenadas={handleActualizarCoordenadas}
           />
         ) : (
           <OfficeDashboard

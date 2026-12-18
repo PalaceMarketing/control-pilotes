@@ -23,7 +23,7 @@ function clamp(val: number, min: number, max: number): number {
 
 const PROMPT_ESCANEO_PLANO = [
   'Sos un ingeniero civil estructural experto en lectura de planos técnicos AutoCAD de replanteo de fundaciones, pozos romanos y pilotes en Argentina.',
-  'Analizá la imagen real del plano adjunto y detectá TODOS los pilotes / pozos de fundación dibujados en la planta.',
+  'Analizá la imagen real del plano adjunto y detectá TODOS los pilotes / pozos de fundación dibujados en la planta. Revisá toda la lámina de izquierda a derecha y de arriba a abajo para no omitir ningún pozo en los bordes ni en columnas extremas.',
   'REGLA CRÍTICA DE PRECISIÓN: la caja delimitadora `box_2d` ([ymin, xmin, ymax, xmax] en escala entera 0 a 1000) debe encerrar EXCLUSIVAMENTE el símbolo circular / cruz / cabezal del pozo en sí (NO la etiqueta de texto desplazada ni líneas de cota), para que su centro geométrico caiga exactamente sobre el centro del pozo.',
   'Para cada pozo o pilote devolvé:',
   '- codigo: etiqueta CORTA y concisa (máx 4 caracteres), por ejemplo "P1", "P5", "P14", "PG", "A1", "B2". Si el plano dice "POZ1", "POZO 14" o "PILOTE 5", abreviá SIEMPRE a "P1", "P14", "P5".',

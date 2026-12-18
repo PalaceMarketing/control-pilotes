@@ -1,4 +1,5 @@
 import {
+  Crosshair,
   FileText,
   Hand,
   Maximize2,
@@ -25,6 +26,7 @@ import {
   invertirCoordPorRotacion,
   transformarCoordPorRotacion,
 } from '../utils/pdfRenderer';
+import { autocentrarPinesEnPlano } from '../utils/snapToBorehole';
 import { SvgBlueprint, SvgPdfSimulado } from './SvgBlueprints';
 
 interface BlueprintViewerProps {
@@ -34,6 +36,10 @@ interface BlueprintViewerProps {
   onSeleccionarPilote: (pilote: PiloteConRegistro) => void;
   onAgregarPinEnCoordenada?: (posX: number, posY: number) => void;
   onRotarPlano?: (nuevaRotacion: RotacionPlano) => void;
+  onActualizarCoordenadas?: (
+    actualizaciones: Array<{ id: string; pos_x: number; pos_y: number }>,
+    mensajeToast?: string
+  ) => void;
 }
 
 const MIN_ZOOM = 0.85;
@@ -51,11 +57,14 @@ export function BlueprintViewer({
   onSeleccionarPilote,
   onAgregarPinEnCoordenada,
   onRotarPlano,
+  onActualizarCoordenadas,
 }: BlueprintViewerProps) {
   const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
   const [arrastrando, setArrastrando] = useState(false);
   const [filtroEstado, setFiltroEstado] = useState<EstadoPilote | 'todos'>('todos');
   const [modoAgregarPin, setModoAgregarPin] = useState(false);
+  const [modoCalibrar, setModoCalibrar] = useState(false);
+  const [centrandoVisor, setCentrandoVisor] = useState(false);
   const [mostrarEtiquetas, setMostrarEtiquetas] = useState(true);
   const [rotacionLocal, setRotacionLocal] = useState<RotacionPlano>(
     plano.rotacion_grados ?? 0
@@ -438,11 +447,34 @@ export function BlueprintViewer({
               ) : null}
             </button>
 
+            {onActualizarCoordenadas && tieneImagenReal ? (
+              <button
+                id="btn-calibrar-visor"
+                type="button"
+                onClick={() => {
+                  setModoAgregarPin(false);
+                  setModoCalibrar((prev) => !prev);
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                  modoCalibrar
+                    ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                }`}
+                title="Centrar o arrastrar pines sobre los círculos reales del plano"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>{modoCalibrar ? 'Calibrando' : 'Calibrar'}</span>
+              </button>
+            ) : null}
+
             {onAgregarPinEnCoordenada ? (
               <button
                 id="btn-agregar-pin-plano"
                 type="button"
-                onClick={() => setModoAgregarPin((prev) => !prev)}
+                onClick={() => {
+                  setModoCalibrar(false);
+                  setModoAgregarPin((prev) => !prev);
+                }}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
                   modoAgregarPin
                     ? 'bg-[#F59E0B] text-[#0F172A] border-amber-600 shadow-sm'
@@ -498,6 +530,68 @@ export function BlueprintViewer({
             </div>
           </div>
         </div>
+
+        {/* Aviso si está activo modo calibración en Vista Obra */}
+        {modoCalibrar && tieneImagenReal && plano.archivo_url ? (
+          <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-300 text-emerald-950 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Modo calibración: arrastrá cualquier pozo a su centro exacto o tocá Auto-centrar.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                id="btn-autocentrar-visor"
+                type="button"
+                disabled={centrandoVisor}
+                onClick={async () => {
+                  if (!plano.archivo_url || !onActualizarCoordenadas) return;
+                  setCentrandoVisor(true);
+                  try {
+                    const res = await autocentrarPinesEnPlano(
+                      plano.archivo_url,
+                      pilotes,
+                      4.2
+                    );
+                    const cambios: Array<{
+                      id: string;
+                      pos_x: number;
+                      pos_y: number;
+                    }> = [];
+                    pilotes.forEach((p, idx) => {
+                      if (res[idx]?.centrado) {
+                        cambios.push({
+                          id: p.id,
+                          pos_x: res[idx].pos_x,
+                          pos_y: res[idx].pos_y,
+                        });
+                      }
+                    });
+                    if (cambios.length > 0) {
+                      onActualizarCoordenadas(
+                        cambios,
+                        `${cambios.length} pozos centrados sobre círculos del plano`
+                      );
+                    }
+                  } finally {
+                    setCentrandoVisor(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>
+                  {centrandoVisor ? 'Centrando...' : 'Auto-centrar todos'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setModoCalibrar(false)}
+                className="text-xs font-bold underline cursor-pointer"
+              >
+                Listo
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {/* Aviso si está activo modo agregar pin */}
         {modoAgregarPin ? (
@@ -588,9 +682,53 @@ export function BlueprintViewer({
                         id={`pin-pilote-${pilote.codigo}`}
                         type="button"
                         data-pilote-pin="true"
+                        onPointerDown={(e) => {
+                          if (!modoCalibrar) return;
+                          e.stopPropagation();
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                        }}
+                        onPointerMove={(e) => {
+                          if (
+                            !modoCalibrar ||
+                            !onActualizarCoordenadas ||
+                            !e.currentTarget.hasPointerCapture(e.pointerId) ||
+                            !blueprintBoxRef.current
+                          ) {
+                            return;
+                          }
+                          const rect =
+                            blueprintBoxRef.current.getBoundingClientRect();
+                          const vx = Math.max(
+                            2,
+                            Math.min(
+                              98,
+                              ((e.clientX - rect.left) / rect.width) * 100
+                            )
+                          );
+                          const vy = Math.max(
+                            2,
+                            Math.min(
+                              98,
+                              ((e.clientY - rect.top) / rect.height) * 100
+                            )
+                          );
+                          const { posX, posY } = invertirCoordPorRotacion(
+                            vx,
+                            vy,
+                            rotacion
+                          );
+                          onActualizarCoordenadas([
+                            { id: pilote.id, pos_x: posX, pos_y: posY },
+                          ]);
+                        }}
+                        onPointerUp={(e) => {
+                          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                            e.currentTarget.releasePointerCapture(e.pointerId);
+                          }
+                        }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (modoAgregarPin) return;
+                          if (modoAgregarPin || modoCalibrar) return;
                           onSeleccionarPilote(pilote);
                         }}
                         style={{
@@ -599,7 +737,11 @@ export function BlueprintViewer({
                           transform: `translate(-50%, -50%) scale(${pinVisualScale})`,
                         }}
                         aria-label={`Pilote ${codigoCorto}, estado ${cfg.label}, diámetro ${formatMetros(pilote.diametro_proyecto_m)}, profundidad ${formatMetros(pilote.profundidad_teorica_m)}`}
-                        className={`group pointer-events-auto absolute w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-full bg-transparent cursor-pointer focus:outline-none transition-opacity duration-150 ${
+                        className={`group pointer-events-auto absolute w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-full bg-transparent focus:outline-none transition-opacity duration-150 ${
+                          modoCalibrar
+                            ? 'cursor-grab active:cursor-grabbing touch-none'
+                            : 'cursor-pointer'
+                        } ${
                           seleccionado ? 'z-30' : 'z-10 hover:z-20'
                         } ${atenuado ? 'opacity-20' : 'opacity-100'}`}
                       >

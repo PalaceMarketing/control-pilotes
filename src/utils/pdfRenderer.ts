@@ -95,7 +95,7 @@ function generarJpegParaIA(sourceCanvas: HTMLCanvasElement): {
   const aiCanvas = document.createElement('canvas');
   const scale = Math.min(
     1,
-    1280 / Math.max(sourceCanvas.width, sourceCanvas.height)
+    1600 / Math.max(sourceCanvas.width, sourceCanvas.height)
   );
   aiCanvas.width = Math.round(sourceCanvas.width * scale);
   aiCanvas.height = Math.round(sourceCanvas.height * scale);
@@ -104,13 +104,13 @@ function generarJpegParaIA(sourceCanvas: HTMLCanvasElement): {
     gCtx.fillStyle = '#FFFFFF';
     gCtx.fillRect(0, 0, aiCanvas.width, aiCanvas.height);
     gCtx.drawImage(sourceCanvas, 0, 0, aiCanvas.width, aiCanvas.height);
-    const jpegUrl = aiCanvas.toDataURL('image/jpeg', 0.84);
+    const jpegUrl = aiCanvas.toDataURL('image/jpeg', 0.88);
     return {
       geminiBase64: jpegUrl.split(',')[1] || '',
       geminiMimeType: 'image/jpeg',
     };
   }
-  const fallbackUrl = sourceCanvas.toDataURL('image/jpeg', 0.82);
+  const fallbackUrl = sourceCanvas.toDataURL('image/jpeg', 0.85);
   return {
     geminiBase64: fallbackUrl.split(',')[1] || '',
     geminiMimeType: 'image/jpeg',
