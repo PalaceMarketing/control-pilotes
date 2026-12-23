@@ -265,18 +265,38 @@ export async function subirArchivoImagen(
     return dataUrlOrUrl;
   }
 
-  const maxLado = carpeta === 'planos' ? 2200 : 1280;
-  const mimeDestino = carpeta === 'planos' ? 'image/webp' : 'image/jpeg';
-  const calidad = carpeta === 'planos' ? 0.86 : 0.8;
+  let mimeType = 'image/png';
+  let base64 = '';
+  let fallbackUrl = dataUrlOrUrl;
 
-  const optimizada = await optimizarImagenDataUrl(
-    dataUrlOrUrl,
-    maxLado,
-    mimeDestino,
-    calidad
-  );
+  const matchOriginal = dataUrlOrUrl.match(/^data:([^;]+);base64,(.+)$/);
 
-  if (!optimizada.base64) return dataUrlOrUrl;
+  // Para planos CAD: si el archivo original (PNG sin pérdida o imagen HD) pesa menos de ~2.7 MB,
+  // lo subimos tal cual SIN volver a recomprimir ni achicar píxeles.
+  if (
+    carpeta === 'planos' &&
+    matchOriginal &&
+    matchOriginal[2].length <= 3_600_000
+  ) {
+    mimeType = matchOriginal[1];
+    base64 = matchOriginal[2];
+  } else {
+    const maxLado = carpeta === 'planos' ? 3600 : 1280;
+    const mimeDestino = carpeta === 'planos' ? 'image/webp' : 'image/jpeg';
+    const calidad = carpeta === 'planos' ? 0.94 : 0.8;
+
+    const optimizada = await optimizarImagenDataUrl(
+      dataUrlOrUrl,
+      maxLado,
+      mimeDestino,
+      calidad
+    );
+    mimeType = optimizada.mimeType;
+    base64 = optimizada.base64;
+    fallbackUrl = optimizada.dataUrl;
+  }
+
+  if (!base64) return dataUrlOrUrl;
 
   try {
     const resp = await fetch('/api/archivos/subir', {
@@ -285,8 +305,8 @@ export async function subirArchivoImagen(
       body: JSON.stringify({
         carpeta,
         nombre,
-        mimeType: optimizada.mimeType,
-        dataBase64: optimizada.base64,
+        mimeType,
+        dataBase64: base64,
       }),
     });
     if (resp.ok) {
@@ -294,10 +314,10 @@ export async function subirArchivoImagen(
       if (data.url) return data.url;
     }
   } catch {
-    // Fallback al dataUrl comprimido si el endpoint no responde
+    // Fallback al dataUrl si el endpoint no responde
   }
 
-  return optimizada.dataUrl;
+  return fallbackUrl;
 }
 
 export async function upsertRegistroObra(

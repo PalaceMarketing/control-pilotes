@@ -1,8 +1,10 @@
 import {
   Crosshair,
+  Expand,
   FileText,
   Hand,
   Maximize2,
+  Minimize2,
   Minus,
   Plus,
   PlusCircle,
@@ -45,8 +47,8 @@ interface BlueprintViewerProps {
 }
 
 const MIN_ZOOM = 0.85;
-const MAX_ZOOM = 5.0;
-const ZOOM_STEP = 0.35;
+const MAX_ZOOM = 8.0;
+const ZOOM_STEP = 0.45;
 
 function clampZoom(val: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(val.toFixed(3))));
@@ -68,6 +70,11 @@ export function BlueprintViewer({
   const [modoCalibrar, setModoCalibrar] = useState(false);
   const [centrandoVisor, setCentrandoVisor] = useState(false);
   const [mostrarEtiquetas, setMostrarEtiquetas] = useState(true);
+  const [pantallaCompleta, setPantallaCompleta] = useState(false);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
   const [rotacionLocal, setRotacionLocal] = useState<RotacionPlano>(
     plano.rotacion_grados ?? 0
   );
@@ -78,6 +85,63 @@ export function BlueprintViewer({
   useEffect(() => {
     viewRef.current = view;
   }, [view]);
+
+  // Medimos el contenedor del visor para escalar el tamaño CSS real del plano
+  // (evita el difuminado de textura GPU que produce CSS transform: scale() en iOS Safari / Android)
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    function actualizarMedida() {
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageSize({ width: rect.width, height: rect.height });
+      }
+    }
+
+    actualizarMedida();
+    const observer = new ResizeObserver(actualizarMedida);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [pantallaCompleta]);
+
+  // Bloqueo de scroll de fondo y soporte tecla Escape en modo pantalla completa
+  useEffect(() => {
+    if (!pantallaCompleta) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !piloteSeleccionadoId) {
+        setPantallaCompleta(false);
+        setView({ zoom: 1, x: 0, y: 0 });
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [pantallaCompleta, piloteSeleccionadoId]);
+
+  function togglePantallaCompleta() {
+    setPantallaCompleta((prev) => {
+      const siguiente = !prev;
+      setView({ zoom: 1, x: 0, y: 0 });
+      try {
+        if (siguiente && document.documentElement.requestFullscreen) {
+          void document.documentElement.requestFullscreen().catch(() => {});
+        } else if (!siguiente && document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => {});
+        }
+      } catch {
+        // iOS Safari usa modo fullscreen CSS fixed inset-0 h-dvh
+      }
+      return siguiente;
+    });
+  }
 
   // Seguimiento de punteros activos (mouse + 1 o 2 dedos táctiles)
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -348,10 +412,24 @@ export function BlueprintViewer({
 
   const { zoom, x: panX, y: panY } = view;
 
-  // Compensación suave al hacer zoom: al acercar en celular los pines se mantienen
-  // nítidos y compactos para separar pozos cercanos sin pisarse.
+  // Como ahora escalamos el tamaño CSS real del plano (width/height = base * zoom) en lugar de
+  // CSS transform:scale(), los pines se renderizan siempre a 1:1 nativo y jamás se borronean ni agrandan de más.
   const pinVisualScale =
-    zoom > 1 ? Number((1 / Math.pow(zoom, 0.48)).toFixed(3)) : 1;
+    zoom > 1.5 ? Number(Math.min(1.18, 1 + (zoom - 1.5) * 0.04).toFixed(3)) : 1;
+
+  // Dimensiones base ajustadas al contenedor real del visor (normal o pantalla completa)
+  const stagePad = pantallaCompleta ? 8 : 12;
+  const availW = Math.max(240, stageSize.width - stagePad * 2);
+  const availH = Math.max(240, stageSize.height - stagePad * 2);
+  let planoBaseW = availW;
+  let planoBaseH = planoBaseW / aspectEfectivo;
+  if (planoBaseH > availH) {
+    planoBaseH = availH;
+    planoBaseW = planoBaseH * aspectEfectivo;
+  }
+  const tieneMedidaStage = stageSize.width > 0 && stageSize.height > 0;
+  const planoAnchoPx = Math.max(120, Math.round(planoBaseW * zoom));
+  const planoAltoPx = Math.max(120, Math.round(planoBaseH * zoom));
 
   const tieneImagenReal =
     (plano.tipo_fuente === 'imagen' || plano.tipo_fuente === 'pdf_renderizado') &&
@@ -385,29 +463,60 @@ export function BlueprintViewer({
       aria-label="Visor interactivo del plano de replanteo"
       className="flex flex-col gap-3 sm:gap-4"
     >
-      {/* Tarjeta principal del plano */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+      {/* Tarjeta principal del plano (se expande a pantalla completa en z-40 para dejar PiloteSheet z-50 encima) */}
+      <div
+        id="contenedor-visor-plano"
+        className={
+          pantallaCompleta
+            ? 'fixed inset-0 z-40 h-dvh w-dvw bg-slate-100 flex flex-col overflow-hidden'
+            : 'bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col'
+        }
+      >
         {/* Barra de controles del visor */}
-        <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
+        <div
+          className={`px-3 sm:px-4 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+            pantallaCompleta
+              ? 'py-2 bg-[#0F172A] text-white border-slate-800'
+              : 'py-2.5 sm:py-3 bg-slate-50/80 border-slate-200'
+          }`}
+        >
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#0F172A] text-[#F59E0B] flex items-center justify-center shrink-0">
+            <div
+              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                pantallaCompleta
+                  ? 'bg-[#F59E0B] text-[#0F172A]'
+                  : 'bg-[#0F172A] text-[#F59E0B]'
+              }`}
+            >
               <FileText className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-bold text-[#0F172A] truncate">
+              <h2
+                className={`text-xs sm:text-sm font-bold truncate ${
+                  pantallaCompleta ? 'text-white' : 'text-[#0F172A]'
+                }`}
+              >
                 {plano.nombre}
               </h2>
-              <p className="text-[11px] font-medium text-slate-600 flex items-center gap-1.5">
-                <span className="font-mono-tech font-semibold text-slate-700">
+              <p
+                className={`text-[11px] font-medium flex items-center gap-1.5 ${
+                  pantallaCompleta ? 'text-slate-300' : 'text-slate-600'
+                }`}
+              >
+                <span
+                  className={`font-mono-tech font-semibold ${
+                    pantallaCompleta ? 'text-[#F59E0B]' : 'text-slate-700'
+                  }`}
+                >
                   {plano.version}
                 </span>
                 <span>·</span>
-                <span>Tocá un pozo para cargar medidas</span>
+                <span className="truncate">Tocá un pozo para cargar medidas</span>
               </p>
             </div>
           </div>
 
-          {/* Controles: Solo puntos, Rotar 90°, Agregar pin, Zoom */}
+          {/* Controles: Solo puntos, Rotar 90°, Calibrar, Agregar pin, Zoom, Pantalla completa */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               id="btn-toggle-etiquetas"
@@ -421,8 +530,10 @@ export function BlueprintViewer({
               }
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
                 !mostrarEtiquetas
-                  ? 'bg-[#0F172A] text-[#F59E0B] border-[#0F172A] shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                  ? 'bg-[#F59E0B] text-[#0F172A] border-amber-500 shadow-xs'
+                  : pantallaCompleta
+                    ? 'bg-slate-800 text-slate-100 border-slate-700 hover:bg-slate-700'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
               }`}
             >
               <Tag className="w-3.5 h-3.5" />
@@ -437,13 +548,17 @@ export function BlueprintViewer({
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
                 rotacion !== 0
                   ? 'bg-amber-100 text-amber-950 border-amber-400'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                  : pantallaCompleta
+                    ? 'bg-slate-800 text-slate-100 border-slate-700 hover:bg-slate-700'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
               }`}
             >
               <RotateCw className="w-3.5 h-3.5" />
-              <span>Rotar 90°</span>
+              <span className={pantallaCompleta ? 'hidden sm:inline' : ''}>
+                Rotar 90°
+              </span>
               {rotacion !== 0 ? (
-                <span className="font-mono-tech text-[10px] bg-white/90 px-1 rounded border border-amber-300">
+                <span className="font-mono-tech text-[10px] bg-white/90 text-[#0F172A] px-1 rounded border border-amber-300">
                   {rotacion}°
                 </span>
               ) : null}
@@ -460,7 +575,9 @@ export function BlueprintViewer({
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
                   modoCalibrar
                     ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    : pantallaCompleta
+                      ? 'bg-slate-800 text-slate-100 border-slate-700 hover:bg-slate-700'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                 }`}
                 title="Centrar o arrastrar pines sobre los círculos reales del plano"
               >
@@ -480,7 +597,9 @@ export function BlueprintViewer({
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
                   modoAgregarPin
                     ? 'bg-[#F59E0B] text-[#0F172A] border-amber-600 shadow-sm'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    : pantallaCompleta
+                      ? 'bg-slate-800 text-slate-100 border-slate-700 hover:bg-slate-700'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                 }`}
                 title="Tocar sobre el plano para agregar un pilote nuevo"
               >
@@ -491,51 +610,86 @@ export function BlueprintViewer({
               </button>
             ) : null}
 
-            <div className="inline-flex items-center bg-white rounded-lg border border-slate-300 shadow-xs overflow-hidden">
-              <button
-                id="btn-zoom-out"
-                type="button"
-                onClick={handleZoomOut}
-                disabled={zoom <= MIN_ZOOM}
-                aria-label="Alejar plano"
-                className="p-1.5 sm:p-2 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-              >
-                <Minus className="w-4 h-4" />
-              </button>
-              <span
-                id="zoom-porcentaje"
-                className="font-mono-tech text-xs font-bold text-[#0F172A] px-2 min-w-[46px] text-center border-x border-slate-200 select-none"
-              >
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                id="btn-zoom-in"
-                type="button"
-                onClick={handleZoomIn}
-                disabled={zoom >= MAX_ZOOM}
-                aria-label="Acercar plano"
-                className="p-1.5 sm:p-2 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-              <button
-                id="btn-zoom-reset"
-                type="button"
-                onClick={handleResetView}
-                aria-label="Ajustar plano a pantalla"
-                title="Ajustar plano"
-                className="px-2 sm:px-2.5 py-1.5 sm:py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 border-l border-slate-200 flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Ajustar</span>
-              </button>
-            </div>
+            {!pantallaCompleta ? (
+              <div className="inline-flex items-center bg-white rounded-lg border border-slate-300 shadow-xs overflow-hidden">
+                <button
+                  id="btn-zoom-out"
+                  type="button"
+                  onClick={handleZoomOut}
+                  disabled={zoom <= MIN_ZOOM}
+                  aria-label="Alejar plano"
+                  className="p-1.5 sm:p-2 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <span
+                  id="zoom-porcentaje"
+                  className="font-mono-tech text-xs font-bold text-[#0F172A] px-2 min-w-[46px] text-center border-x border-slate-200 select-none"
+                >
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  id="btn-zoom-in"
+                  type="button"
+                  onClick={handleZoomIn}
+                  disabled={zoom >= MAX_ZOOM}
+                  aria-label="Acercar plano"
+                  className="p-1.5 sm:p-2 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <button
+                  id="btn-zoom-reset"
+                  type="button"
+                  onClick={handleResetView}
+                  aria-label="Ajustar plano a pantalla"
+                  title="Ajustar plano"
+                  className="px-2 sm:px-2.5 py-1.5 sm:py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 border-l border-slate-200 flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Ajustar</span>
+                </button>
+              </div>
+            ) : null}
+
+            {/* Botón Pantalla Completa / Salir */}
+            <button
+              id={
+                pantallaCompleta
+                  ? 'btn-salir-pantalla-completa'
+                  : 'btn-pantalla-completa'
+              }
+              type="button"
+              onClick={togglePantallaCompleta}
+              title={
+                pantallaCompleta
+                  ? 'Salir de pantalla completa'
+                  : 'Abrir plano en pantalla completa'
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold border transition-colors cursor-pointer ${
+                pantallaCompleta
+                  ? 'bg-[#F59E0B] hover:bg-[#D97706] text-[#0F172A] border-amber-500 shadow-sm'
+                  : 'bg-[#0F172A] hover:bg-slate-800 text-white border-[#0F172A] shadow-xs'
+              }`}
+            >
+              {pantallaCompleta ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>Salir</span>
+                </>
+              ) : (
+                <>
+                  <Expand className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  <span>Pantalla completa</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
 
         {/* Aviso si está activo modo calibración en Vista Obra */}
         {modoCalibrar && tieneImagenReal && plano.archivo_url ? (
-          <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-300 text-emerald-950 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2">
+          <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-300 text-emerald-950 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2 shrink-0">
             <span>
               Modo calibración: arrastrá cualquier pozo a su centro exacto o tocá Auto-centrar.
             </span>
@@ -597,7 +751,7 @@ export function BlueprintViewer({
 
         {/* Aviso si está activo modo agregar pin */}
         {modoAgregarPin ? (
-          <div className="px-4 py-2 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2">
+          <div className="px-4 py-2 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 shrink-0">
             <span>
               Modo replanteo manual activo: tocá cualquier punto del plano para ubicar un nuevo pilote.
             </span>
@@ -619,7 +773,11 @@ export function BlueprintViewer({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
           onPointerCancel={handlePointerEnd}
-          className={`relative w-full bg-slate-100 overflow-hidden touch-none overscroll-contain select-none ${
+          className={`relative w-full bg-slate-100 overflow-hidden touch-none overscroll-contain select-none flex items-center justify-center ${
+            pantallaCompleta
+              ? 'flex-1 min-h-0'
+              : 'h-[58dvh] min-h-[380px] sm:h-[64dvh] lg:h-[68dvh]'
+          } ${
             modoAgregarPin
               ? 'cursor-crosshair'
               : arrastrando
@@ -627,41 +785,50 @@ export function BlueprintViewer({
                 : 'cursor-grab'
           }`}
         >
-          <div className="p-2 sm:p-4 flex items-center justify-center min-h-[360px] sm:min-h-[500px] lg:min-h-[600px]">
+          {/* Solo translate3d (sin scale) para que el navegador renderice la imagen a resolución real nítida */}
+          <div
+            className="shrink-0 flex items-center justify-center"
+            style={{
+              transform: `translate3d(${panX}px, ${panY}px, 0)`,
+              transition: arrastrando ? 'none' : 'transform 90ms ease-out',
+            }}
+          >
+            {/* Contenedor calibrado a píxeles reales escalados por zoom (nitidez 4K en iPhone y Android) */}
             <div
-              className="w-full max-w-[980px] origin-center flex items-center justify-center will-change-transform"
-              style={{
-                transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoom})`,
-                transition: arrastrando ? 'none' : 'transform 120ms ease-out',
-              }}
+              ref={blueprintBoxRef}
+              onClick={handleBlueprintClick}
+              className="relative shrink-0 rounded-lg overflow-hidden shadow-md ring-1 ring-slate-300 bg-white"
+              style={
+                tieneMedidaStage
+                  ? {
+                      width: `${planoAnchoPx}px`,
+                      height: `${planoAltoPx}px`,
+                    }
+                  : {
+                      aspectRatio: String(aspectEfectivo),
+                      width: `min(100%, calc(60dvh * ${aspectEfectivo}))`,
+                    }
+              }
             >
-              {/* Contenedor calibrado: garantiza la relación de aspecto real exacta en cualquier pantalla y rotación */}
-              <div
-                ref={blueprintBoxRef}
-                onClick={handleBlueprintClick}
-                className="relative rounded-lg overflow-hidden shadow-md ring-1 ring-slate-300 bg-white"
-                style={{
-                  aspectRatio: String(aspectEfectivo),
-                  width: `min(100%, calc(72vh * ${aspectEfectivo}))`,
-                }}
-              >
-                {/* Capa de fondo del plano real (ocupando el 100% con object-contain) */}
-                <div style={fondoStyle} className="pointer-events-none select-none">
-                  {tieneImagenReal && plano.archivo_url ? (
-                    <img
-                      src={plano.archivo_url}
-                      alt={plano.nombre}
-                      draggable={false}
-                      className="w-full h-full object-contain bg-white select-none pointer-events-none"
-                    />
-                  ) : plano.tipo_fuente === 'pdf_simulado' ? (
-                    <SvgPdfSimulado
-                      nombreArchivo={plano.archivo_nombre ?? plano.nombre}
-                    />
-                  ) : (
-                    <SvgBlueprint template={plano.svg_template ?? 'torre_sur'} />
-                  )}
-                </div>
+              {/* Capa de fondo del plano real (ocupando el 100% con object-contain) */}
+              <div style={fondoStyle} className="pointer-events-none select-none">
+                {tieneImagenReal && plano.archivo_url ? (
+                  <img
+                    src={plano.archivo_url}
+                    alt={plano.nombre}
+                    draggable={false}
+                    loading="eager"
+                    decoding="sync"
+                    className="w-full h-full object-contain bg-white select-none pointer-events-none"
+                  />
+                ) : plano.tipo_fuente === 'pdf_simulado' ? (
+                  <SvgPdfSimulado
+                    nombreArchivo={plano.archivo_nombre ?? plano.nombre}
+                  />
+                ) : (
+                  <SvgBlueprint template={plano.svg_template ?? 'torre_sur'} />
+                )}
+              </div>
 
                 {/* Capa de marcadores compactos tipo plano de obra (pos_x, pos_y calibrados en %) */}
                 <div className="absolute inset-0 pointer-events-none">
@@ -832,19 +999,79 @@ export function BlueprintViewer({
                 </div>
               </div>
             </div>
-          </div>
 
           <div className="absolute bottom-2.5 left-3 pointer-events-none inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-white/90 backdrop-blur-xs px-2.5 py-1 rounded-full border border-slate-200 shadow-xs">
             <Hand className="w-3 h-3 text-slate-500" />
             <span className="hidden sm:inline">
               Rueda o pellizco sobre el plano para zoom · Arrastrá para mover
             </span>
-            <span className="sm:hidden">Pellizcá el plano para zoom · Arrastrá</span>
+            <span className="sm:hidden">Pellizcá para zoom · Arrastrá</span>
+          </div>
+
+          {/* Controles flotantes en esquina inferior derecha (accesibles con el pulgar en celular) */}
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute bottom-2.5 right-3 z-20 flex items-center gap-1.5"
+          >
+            {pantallaCompleta ? (
+              <div className="inline-flex items-center bg-[#0F172A]/95 text-white rounded-xl border border-slate-700 shadow-lg overflow-hidden">
+                <button
+                  id="btn-zoom-out-fs"
+                  type="button"
+                  onClick={handleZoomOut}
+                  disabled={zoom <= MIN_ZOOM}
+                  aria-label="Alejar plano"
+                  className="p-2.5 text-white hover:bg-slate-800 disabled:opacity-35 cursor-pointer transition-colors"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <span
+                  id="zoom-porcentaje-fs"
+                  className="font-mono-tech text-xs font-extrabold text-[#F59E0B] px-2 min-w-[48px] text-center border-x border-slate-700 select-none"
+                >
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  id="btn-zoom-in-fs"
+                  type="button"
+                  onClick={handleZoomIn}
+                  disabled={zoom >= MAX_ZOOM}
+                  aria-label="Acercar plano"
+                  className="p-2.5 text-white hover:bg-slate-800 disabled:opacity-35 cursor-pointer transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <button
+                  id="btn-zoom-reset-fs"
+                  type="button"
+                  onClick={handleResetView}
+                  aria-label="Ajustar plano a pantalla"
+                  title="Ajustar plano"
+                  className="px-2.5 py-2.5 text-xs font-bold text-slate-200 hover:bg-slate-800 border-l border-slate-700 flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <Maximize2 className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <button
+                id="btn-pantalla-completa-flotante"
+                type="button"
+                onClick={togglePantallaCompleta}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0F172A]/95 hover:bg-slate-800 text-white text-xs font-extrabold border border-slate-700 shadow-md cursor-pointer transition-colors"
+              >
+                <Expand className="w-3.5 h-3.5 text-[#F59E0B]" />
+                <span>Pantalla completa</span>
+              </button>
+            )}
           </div>
         </div>
 
         {/* Leyenda de colores discreta e interactiva */}
-        <div className="px-3 sm:px-4 py-2.5 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div
+          className={`px-3 sm:px-4 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+            pantallaCompleta ? 'py-1.5' : 'py-2.5'
+          }`}
+        >
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"

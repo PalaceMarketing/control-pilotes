@@ -22,11 +22,39 @@ export interface PdfRenderResult {
   totalPaginas: number;
 }
 
-const TARGET_MAX_DIMENSION = 2400;
+const TARGET_MAX_DIMENSION = 3800;
+const MAX_PREVIEW_DATAURL_CHARS = 3_400_000;
+
+function exportarCanvasPlanoNitido(canvas: HTMLCanvasElement): string {
+  // PNG sin pérdida mantiene líneas finas y textos de AutoCAD 100% nítidos;
+  // en planos técnicos con fondo blanco suele pesar muy poco (~400 KB - 1.5 MB).
+  const pngUrl = canvas.toDataURL('image/png');
+  if (pngUrl.length <= MAX_PREVIEW_DATAURL_CHARS) {
+    return pngUrl;
+  }
+
+  const webp95 = canvas.toDataURL('image/webp', 0.95);
+  if (
+    webp95.startsWith('data:image/webp') &&
+    webp95.length <= MAX_PREVIEW_DATAURL_CHARS
+  ) {
+    return webp95;
+  }
+
+  const webp88 = canvas.toDataURL('image/webp', 0.88);
+  if (
+    webp88.startsWith('data:image/webp') &&
+    webp88.length <= MAX_PREVIEW_DATAURL_CHARS
+  ) {
+    return webp88;
+  }
+
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
 
 /**
  * Renderiza la página seleccionada (por defecto página 1) de un archivo PDF real
- * (ej. planos de AutoCAD como EST 01.pdf) a un canvas de alta resolución,
+ * (ej. planos de AutoCAD como EST 01.pdf) a un canvas de muy alta resolución,
  * preservando exactamente su relación de aspecto original.
  */
 export async function renderizarPdfAImagen(
@@ -44,7 +72,7 @@ export async function renderizarPdfAImagen(
 
   const baseViewport = page.getViewport({ scale: 1 });
   const maxSide = Math.max(baseViewport.width, baseViewport.height);
-  const scale = Math.min(3.5, Math.max(1.5, TARGET_MAX_DIMENSION / maxSide));
+  const scale = Math.min(4.5, Math.max(2.0, TARGET_MAX_DIMENSION / maxSide));
   const viewport = page.getViewport({ scale });
 
   const canvas = document.createElement('canvas');
@@ -66,13 +94,9 @@ export async function renderizarPdfAImagen(
     viewport,
   }).promise;
 
-  // WebP 0.92 mantiene líneas CAD nítidas con un peso muy liviano; fallback a JPEG
-  let previewDataUrl = canvas.toDataURL('image/webp', 0.92);
-  if (!previewDataUrl.startsWith('data:image/webp')) {
-    previewDataUrl = canvas.toDataURL('image/jpeg', 0.92);
-  }
+  const previewDataUrl = exportarCanvasPlanoNitido(canvas);
 
-  // Para Gemini enviamos JPEG nítido a máx 1280px (~60-100 KB, rápido incluso en 4G/5G móvil)
+  // Para Gemini enviamos JPEG nítido a máx 1600px (rápido incluso en 4G/5G móvil)
   const { geminiBase64, geminiMimeType } = generarJpegParaIA(canvas);
 
   await loadingTask.destroy();
@@ -103,6 +127,8 @@ function generarJpegParaIA(sourceCanvas: HTMLCanvasElement): {
   if (gCtx) {
     gCtx.fillStyle = '#FFFFFF';
     gCtx.fillRect(0, 0, aiCanvas.width, aiCanvas.height);
+    gCtx.imageSmoothingEnabled = true;
+    gCtx.imageSmoothingQuality = 'high';
     gCtx.drawImage(sourceCanvas, 0, 0, aiCanvas.width, aiCanvas.height);
     const jpegUrl = aiCanvas.toDataURL('image/jpeg', 0.88);
     return {
@@ -148,10 +174,7 @@ export async function rotarImagenDataUrl90(
   ctx.rotate(Math.PI / 2);
   ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
 
-  let rotatedUrl = canvas.toDataURL('image/webp', 0.92);
-  if (!rotatedUrl.startsWith('data:image/webp')) {
-    rotatedUrl = canvas.toDataURL('image/jpeg', 0.92);
-  }
+  const rotatedUrl = exportarCanvasPlanoNitido(canvas);
 
   const { geminiBase64, geminiMimeType } = generarJpegParaIA(canvas);
   return {
