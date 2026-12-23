@@ -1,5 +1,10 @@
 import type { Obra, PiloteConRegistro } from '../types/database';
-import { ESTADO_CONFIG, formatFechaHoraAR } from './formatters';
+import {
+  ESTADO_CONFIG,
+  formatEtiquetaProfundidad,
+  formatFechaHoraAR,
+  resolverCampanaRealizada,
+} from './formatters';
 
 function escapeCsvCell(value: string | number | null | undefined): string {
   const str = value === null || value === undefined ? '' : String(value);
@@ -20,13 +25,12 @@ export function exportarParteDiarioCsv(
     'Obra',
     'Pilote',
     'Estado',
-    'Diámetro Proy. (m)',
-    'Diámetro Real (m)',
-    'Campana',
-    'Campana Proy. (m)',
-    'Campana Real (m)',
-    'Profundidad Proy. (m)',
-    'Profundidad Real (m)',
+    'Diámetro Pozo (cm)',
+    'Campana Realizada',
+    'Diámetro Campana (cm)',
+    'Profundidad Teórica (m)',
+    'Profundidad Final (m)',
+    'Etiqueta Plano',
     'Hormigón (m³)',
     'Última Actualización',
     'Operario',
@@ -35,21 +39,23 @@ export function exportarParteDiarioCsv(
 
   const filas = pilotes.map((p) => {
     const r = p.registro;
+    const conCampanaReal = resolverCampanaRealizada(p, r);
+    const diamCampM = conCampanaReal
+      ? (p.diametro_campana_proyecto_m ??
+          r.diametro_campana_real_m ??
+          Number((p.diametro_proyecto_m * 2).toFixed(2)))
+      : null;
+
     return [
       obra.nombre,
       p.codigo,
       ESTADO_CONFIG[r.estado].label,
-      p.diametro_proyecto_m.toFixed(2),
-      r.diametro_fuste_real_m !== null ? r.diametro_fuste_real_m.toFixed(2) : '',
-      p.tiene_campana ? 'Con campana' : 'Sin campana',
-      p.tiene_campana && p.diametro_campana_proyecto_m !== null
-        ? p.diametro_campana_proyecto_m.toFixed(2)
-        : '',
-      p.tiene_campana && r.diametro_campana_real_m !== null
-        ? r.diametro_campana_real_m.toFixed(2)
-        : '',
+      Math.round(p.diametro_proyecto_m * 100),
+      conCampanaReal ? 'Sí (c/c)' : 'No (s/c)',
+      diamCampM !== null ? Math.round(diamCampM * 100) : '',
       p.profundidad_teorica_m.toFixed(2),
       r.profundidad_real_m !== null ? r.profundidad_real_m.toFixed(2) : '',
+      formatEtiquetaProfundidad(r.profundidad_real_m, conCampanaReal) ?? '',
       r.hormigon_m3 !== null ? r.hormigon_m3.toFixed(2) : '',
       formatFechaHoraAR(r.actualizado_en),
       r.operario || '',

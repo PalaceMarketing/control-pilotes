@@ -19,7 +19,9 @@ import type {
 import {
   ESTADO_CONFIG,
   ESTADOS_ORDEN,
+  formatEtiquetaProfundidad,
   formatMetros,
+  resolverCampanaRealizada,
 } from '../utils/formatters';
 import {
   acortarCodigoPilote,
@@ -670,11 +672,28 @@ export function BlueprintViewer({
                     const atenuado =
                       filtroEstado !== 'todos' && filtroEstado !== estado;
                     const codigoCorto = acortarCodigoPilote(pilote.codigo);
+                    const conCampanaReal = resolverCampanaRealizada(
+                      pilote,
+                      pilote.registro
+                    );
+                    const etiquetaProfundidad = formatEtiquetaProfundidad(
+                      pilote.registro.profundidad_real_m,
+                      conCampanaReal
+                    );
                     const coordVista = transformarCoordPorRotacion(
                       pilote.pos_x,
                       pilote.pos_y,
                       rotacion
                     );
+
+                    const badgeProfClases =
+                      estado === 'terminado'
+                        ? 'bg-emerald-50/95 text-emerald-950 border-emerald-500/85'
+                        : estado === 'en_proceso'
+                          ? 'bg-amber-50/95 text-amber-950 border-amber-500/85'
+                          : estado === 'observado'
+                            ? 'bg-red-50/95 text-red-950 border-red-500/85'
+                            : 'bg-white/95 text-[#0F172A] border-slate-300';
 
                     return (
                       <button
@@ -736,7 +755,7 @@ export function BlueprintViewer({
                           top: `${coordVista.y}%`,
                           transform: `translate(-50%, -50%) scale(${pinVisualScale})`,
                         }}
-                        aria-label={`Pilote ${codigoCorto}, estado ${cfg.label}, diámetro ${formatMetros(pilote.diametro_proyecto_m)}, profundidad ${formatMetros(pilote.profundidad_teorica_m)}`}
+                        aria-label={`Pilote ${codigoCorto}, estado ${cfg.label}${etiquetaProfundidad ? `, final ${etiquetaProfundidad}` : ''}, diámetro ${formatMetros(pilote.diametro_proyecto_m)}, profundidad teórica ${formatMetros(pilote.profundidad_teorica_m)}`}
                         className={`group pointer-events-auto absolute w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-full bg-transparent focus:outline-none transition-opacity duration-150 ${
                           modoCalibrar
                             ? 'cursor-grab active:cursor-grabbing touch-none'
@@ -745,6 +764,16 @@ export function BlueprintViewer({
                           seleccionado ? 'z-30' : 'z-10 hover:z-20'
                         } ${atenuado ? 'opacity-20' : 'opacity-100'}`}
                       >
+                        {/* Profundidad final sobre el círculo: ej. "9.5m c/c" o "9.5m s/c" */}
+                        {etiquetaProfundidad && (mostrarEtiquetas || seleccionado) ? (
+                          <span
+                            data-pin-depth-label="true"
+                            className={`pointer-events-none absolute bottom-[calc(50%+10px)] left-1/2 -translate-x-1/2 font-mono-tech text-[9px] leading-none font-extrabold px-1 py-[1.5px] rounded-[3px] whitespace-nowrap border shadow-[0_1px_2px_rgba(15,23,42,0.22)] ${badgeProfClases}`}
+                          >
+                            {etiquetaProfundidad}
+                          </span>
+                        ) : null}
+
                         <span
                           className={`relative w-4 h-4 rounded-full border-2 flex items-center justify-center transition-transform duration-150 ${cfg.markerBorder} ${cfg.markerFill} ${
                             seleccionado
@@ -783,16 +812,17 @@ export function BlueprintViewer({
 
                         <span
                           role="tooltip"
-                          className="pointer-events-none hidden sm:flex flex-col items-start gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap bg-[#0F172A] text-white text-[11px] font-sans font-medium px-2.5 py-1.5 rounded-lg shadow-lg border border-slate-700 z-40"
+                          className="pointer-events-none hidden sm:flex flex-col items-start gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full mb-5 left-1/2 -translate-x-1/2 whitespace-nowrap bg-[#0F172A] text-white text-[11px] font-sans font-medium px-2.5 py-1.5 rounded-lg shadow-lg border border-slate-700 z-40"
                         >
                           <span className="font-bold text-[#F59E0B]">
                             {codigoCorto} · {cfg.label}
+                            {etiquetaProfundidad ? ` · ${etiquetaProfundidad}` : ''}
                           </span>
                           <span className="font-mono-tech text-[10px] text-slate-200">
-                            Ø {pilote.diametro_proyecto_m.toFixed(2)}m · Prof.{' '}
+                            Ø {Math.round(pilote.diametro_proyecto_m * 100)} cm · Teór.{' '}
                             {pilote.profundidad_teorica_m.toFixed(2)}m
-                            {pilote.tiene_campana
-                              ? ` · Camp. ${pilote.diametro_campana_proyecto_m?.toFixed(2)}m`
+                            {pilote.tiene_campana && pilote.diametro_campana_proyecto_m
+                              ? ` · Camp. ${Math.round(pilote.diametro_campana_proyecto_m * 100)} cm`
                               : ''}
                           </span>
                         </span>

@@ -23,9 +23,12 @@ import { exportarParteDiarioCsv } from '../utils/csvExport';
 import {
   ESTADO_CONFIG,
   ESTADOS_ORDEN,
+  formatDiametroCm,
+  formatEtiquetaProfundidad,
   formatFechaHoraAR,
   formatM3,
   formatMetros,
+  resolverCampanaRealizada,
 } from '../utils/formatters';
 
 interface OfficeDashboardProps {
@@ -328,9 +331,9 @@ export function OfficeDashboard({
               <tr className="bg-slate-100/90 border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
                 <th className="py-3 px-4">Pilote</th>
                 <th className="py-3 px-3">Estado</th>
-                <th className="py-3 px-3">Diámetro (Proy. / Real)</th>
+                <th className="py-3 px-3">Diámetro Pozo</th>
                 <th className="py-3 px-3">Campana</th>
-                <th className="py-3 px-3">Profundidad (Proy. / Real)</th>
+                <th className="py-3 px-3">Profundidad (Teór. / Final)</th>
                 <th className="py-3 px-3 text-right">Hormigón (m³)</th>
                 <th className="py-3 px-3">Última actualización</th>
                 <th className="py-3 px-3">Operario</th>
@@ -353,6 +356,11 @@ export function OfficeDashboard({
                   const cfg = ESTADO_CONFIG[r.estado];
                   const tieneNotas = Boolean(r.observaciones.trim());
                   const tieneFoto = Boolean(r.foto_url);
+                  const conCampanaReal = resolverCampanaRealizada(p, r);
+                  const etiquetaProf = formatEtiquetaProfundidad(
+                    r.profundidad_real_m,
+                    conCampanaReal
+                  );
 
                   return (
                     <tr
@@ -387,40 +395,35 @@ export function OfficeDashboard({
                         </span>
                       </td>
 
-                      {/* Diámetro Proy / Real */}
+                      {/* Diámetro autocompletado del plano */}
                       <td className="py-3 px-3 font-mono-tech text-xs whitespace-nowrap">
-                        <span className="text-slate-500">
-                          {formatMetros(p.diametro_proyecto_m)}
+                        <span className="font-bold text-[#0F172A]">
+                          Ø {formatDiametroCm(p.diametro_proyecto_m)}
                         </span>
-                        <span className="mx-1 text-slate-400">/</span>
-                        <span
-                          className={
-                            r.diametro_fuste_real_m !== null
-                              ? 'font-bold text-[#0F172A]'
-                              : 'text-slate-400'
-                          }
-                        >
-                          {formatMetros(r.diametro_fuste_real_m)}
+                        <span className="ml-1.5 text-slate-500">
+                          ({formatMetros(p.diametro_proyecto_m)})
                         </span>
                       </td>
 
-                      {/* Campana */}
+                      {/* Campana (c/c vs s/c) */}
                       <td className="py-3 px-3 text-xs whitespace-nowrap">
-                        {p.tiene_campana ? (
+                        {conCampanaReal ? (
                           <div className="flex flex-col">
                             <span className="font-bold text-amber-900">
-                              Con campana
+                              Sí · c/c
                             </span>
                             <span className="font-mono-tech text-[11px] text-slate-600">
-                              {formatMetros(p.diametro_campana_proyecto_m)} /{' '}
-                              <strong className="text-[#0F172A]">
-                                {formatMetros(r.diametro_campana_real_m)}
-                              </strong>
+                              Ø{' '}
+                              {formatDiametroCm(
+                                p.diametro_campana_proyecto_m ??
+                                  r.diametro_campana_real_m ??
+                                  p.diametro_proyecto_m * 2
+                              )}
                             </span>
                           </div>
                         ) : (
-                          <span className="text-slate-500 font-medium">
-                            Sin campana
+                          <span className="text-slate-600 font-semibold">
+                            No · s/c
                           </span>
                         )}
                       </td>
@@ -433,14 +436,15 @@ export function OfficeDashboard({
                         <span className="mx-1 text-slate-400">/</span>
                         <span
                           className={
-                            r.profundidad_real_m !== null
-                              ? r.profundidad_real_m < p.profundidad_teorica_m
+                            etiquetaProf
+                              ? r.profundidad_real_m !== null &&
+                                r.profundidad_real_m < p.profundidad_teorica_m
                                 ? 'font-bold text-amber-800'
                                 : 'font-bold text-[#0F172A]'
                               : 'text-slate-400'
                           }
                         >
-                          {formatMetros(r.profundidad_real_m)}
+                          {etiquetaProf ?? '—'}
                         </span>
                       </td>
 

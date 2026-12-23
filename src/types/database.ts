@@ -65,6 +65,8 @@ export interface RegistroObra {
   estado: EstadoPilote;
   profundidad_real_m: number | null;
   diametro_fuste_real_m: number | null;
+  /** Indica si efectivamente se ejecutó la campana en obra (c/c vs s/c) */
+  campana_realizada?: boolean | null;
   diametro_campana_real_m: number | null;
   hormigon_m3: number | null;
   operario: string;
@@ -83,6 +85,7 @@ export interface RegistroObraInput {
   estado: EstadoPilote;
   profundidad_real_m: number | null;
   diametro_fuste_real_m: number | null;
+  campana_realizada: boolean;
   diametro_campana_real_m: number | null;
   hormigon_m3: number | null;
   operario: string;

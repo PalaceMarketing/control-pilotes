@@ -100,6 +100,52 @@ export function formatMetros(valor: number | null | undefined): string {
   return `${valor.toFixed(2)} m`;
 }
 
+export function formatDiametroCm(metros: number | null | undefined): string {
+  if (metros === null || metros === undefined || Number.isNaN(metros)) return '—';
+  const cm = Math.round(metros * 100);
+  return `${cm} cm`;
+}
+
+/**
+ * Determina si el pozo se ejecutó con campana (true = c/c) o sin campana (false = s/c),
+ * manteniendo compatibilidad con registros guardados anteriormente.
+ */
+export function resolverCampanaRealizada(
+  pilote: Pick<Pilote, 'tiene_campana'>,
+  registro: { campana_realizada?: boolean | null; diametro_campana_real_m: number | null; estado: EstadoPilote }
+): boolean {
+  if (typeof registro.campana_realizada === 'boolean') {
+    return registro.campana_realizada;
+  }
+  if (registro.diametro_campana_real_m !== null) {
+    return true;
+  }
+  if (registro.estado === 'terminado') {
+    return pilote.tiene_campana;
+  }
+  return pilote.tiene_campana;
+}
+
+/**
+ * Formatea la etiqueta compacta sobre el círculo del pozo en el plano:
+ * ej. "9.5m c/c" (con campana) o "9.5m s/c" (sin campana).
+ */
+export function formatEtiquetaProfundidad(
+  profundidadRealM: number | null | undefined,
+  conCampana: boolean
+): string | null {
+  if (
+    profundidadRealM === null ||
+    profundidadRealM === undefined ||
+    Number.isNaN(profundidadRealM) ||
+    profundidadRealM <= 0
+  ) {
+    return null;
+  }
+  const numCorto = Number(profundidadRealM.toFixed(2)).toString();
+  return `${numCorto}m ${conCampana ? 'c/c' : 's/c'}`;
+}
+
 export function formatM3(valor: number | null | undefined): string {
   if (valor === null || valor === undefined || Number.isNaN(valor)) return '—';
   return `${valor.toFixed(2)} m³`;

@@ -131,6 +131,7 @@ export async function upsertRegistroObra(
     estado: input.estado,
     profundidad_real_m: input.profundidad_real_m,
     diametro_fuste_real_m: input.diametro_fuste_real_m,
+    campana_realizada: input.campana_realizada,
     diametro_campana_real_m: input.diametro_campana_real_m,
     hormigon_m3: input.hormigon_m3,
     operario: input.operario.trim(),

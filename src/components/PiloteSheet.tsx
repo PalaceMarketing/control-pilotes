@@ -1,8 +1,10 @@
 import {
   Camera,
+  Check,
   CheckCircle2,
   ClipboardCopy,
   ImagePlus,
+  Lock,
   Ruler,
   Send,
   Trash2,
@@ -20,9 +22,12 @@ import {
   calcularHormigonTeorico,
   ESTADO_CONFIG,
   ESTADOS_ORDEN,
+  formatDiametroCm,
+  formatEtiquetaProfundidad,
   formatFechaHoraAR,
   formatMetros,
   parseNumeroInput,
+  resolverCampanaRealizada,
 } from '../utils/formatters';
 
 interface PiloteSheetProps {
@@ -45,18 +50,13 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
   );
   const [profReal, setProfReal] = useState(
     regInicial && regInicial.profundidad_real_m !== null
-      ? regInicial.profundidad_real_m.toFixed(2)
+      ? Number(regInicial.profundidad_real_m.toFixed(2)).toString()
       : ''
   );
-  const [diamFusteReal, setDiamFusteReal] = useState(
-    regInicial && regInicial.diametro_fuste_real_m !== null
-      ? regInicial.diametro_fuste_real_m.toFixed(2)
-      : ''
-  );
-  const [diamCampanaReal, setDiamCampanaReal] = useState(
-    regInicial && regInicial.diametro_campana_real_m !== null
-      ? regInicial.diametro_campana_real_m.toFixed(2)
-      : ''
+  const [campanaRealizada, setCampanaRealizada] = useState<boolean>(
+    pilote && regInicial
+      ? resolverCampanaRealizada(pilote, regInicial)
+      : Boolean(pilote?.tiene_campana)
   );
   const [hormigonM3, setHormigonM3] = useState(
     regInicial && regInicial.hormigon_m3 !== null
@@ -89,22 +89,39 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
 
   if (!pilote) return null;
 
-  const volumenTeorico = calcularHormigonTeorico(pilote);
+  // Diámetros autocompletados directamente desde lo marcado en el plano para este pozo
+  const diametroFusteAutoM = pilote.diametro_proyecto_m;
+  const diametroCampanaAutoM =
+    pilote.diametro_campana_proyecto_m ??
+    Number((pilote.diametro_proyecto_m * 2).toFixed(2));
+
+  const volumenTeorico = calcularHormigonTeorico({
+    diametro_proyecto_m: diametroFusteAutoM,
+    profundidad_teorica_m:
+      parseNumeroInput(profReal) ?? pilote.profundidad_teorica_m,
+    tiene_campana: campanaRealizada,
+    diametro_campana_proyecto_m: campanaRealizada ? diametroCampanaAutoM : null,
+  });
+
   const hormigonNum = parseNumeroInput(hormigonM3);
   const desvioHormigonPct =
     hormigonNum !== null && volumenTeorico > 0
       ? Math.round(((hormigonNum - volumenTeorico) / volumenTeorico) * 100)
       : null;
 
+  const profRealNum = parseNumeroInput(profReal);
+  const etiquetaPreviewPlano = formatEtiquetaProfundidad(
+    profRealNum,
+    campanaRealizada
+  );
+
   function handleCopiarValoresProyecto() {
     if (!pilote) return;
-    setProfReal(pilote.profundidad_teorica_m.toFixed(2));
-    setDiamFusteReal(pilote.diametro_proyecto_m.toFixed(2));
-    if (pilote.tiene_campana && pilote.diametro_campana_proyecto_m !== null) {
-      setDiamCampanaReal(pilote.diametro_campana_proyecto_m.toFixed(2));
-    }
+    setProfReal(Number(pilote.profundidad_teorica_m.toFixed(2)).toString());
+    setCampanaRealizada(pilote.tiene_campana);
     if (!hormigonM3) {
-      setHormigonM3(volumenTeorico.toFixed(2));
+      const vol = calcularHormigonTeorico(pilote);
+      setHormigonM3(vol.toFixed(2));
     }
   }
 
@@ -137,10 +154,10 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
       await onGuardar(pilote.id, {
         estado,
         profundidad_real_m: parseNumeroInput(profReal),
-        diametro_fuste_real_m: parseNumeroInput(diamFusteReal),
-        diametro_campana_real_m: pilote.tiene_campana
-          ? parseNumeroInput(diamCampanaReal)
-          : null,
+        // Autocompletados automáticamente según lo marcado en el plano del pozo
+        diametro_fuste_real_m: diametroFusteAutoM,
+        campana_realizada: campanaRealizada,
+        diametro_campana_real_m: campanaRealizada ? diametroCampanaAutoM : null,
         hormigon_m3: parseNumeroInput(hormigonM3),
         operario,
         observaciones,
@@ -183,7 +200,7 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
                 id="titulo-panel-pilote"
                 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight"
               >
-                Pilote {pilote.codigo}
+                Pozo / Pilote {pilote.codigo}
               </h2>
               <p className="text-xs text-slate-300 font-medium">
                 Eje {pilote.eje_x} · Línea {pilote.eje_y}
@@ -209,74 +226,77 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
         <form
           id="form-carga-pilote"
           onSubmit={handleSubmit}
-          className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-5 bg-[#F8FAFC]"
+          className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4 bg-[#F8FAFC]"
         >
-          {/* BLOQUE 1: Datos de Proyecto (Solo lectura, bien destacados) */}
+          {/* BLOQUE 1: Datos de Proyecto (Autocompletados del plano, solo lectura) */}
           <div className="bg-white rounded-xl border-2 border-slate-200 p-3.5 shadow-xs">
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-1.5">
                 <Ruler className="w-4 h-4 text-[#F59E0B]" />
                 <span className="text-xs font-extrabold uppercase tracking-wider text-[#0F172A]">
-                  Datos de Proyecto (Plano)
+                  Datos del Plano (Autocompletados)
                 </span>
               </div>
-              <span
-                className={`inline-flex items-center gap-1 text-xs font-extrabold px-2.5 py-0.5 rounded-full border ${
-                  pilote.tiene_campana
-                    ? 'bg-amber-100 text-amber-950 border-amber-400'
-                    : 'bg-slate-100 text-slate-700 border-slate-300'
-                }`}
-              >
-                {pilote.tiene_campana ? 'Con campana' : 'Sin campana'}
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-300">
+                <Lock className="w-3 h-3" />
+                Fijos
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase">
-                  Diámetro Proy.
+                <p className="text-[10px] font-bold text-slate-500 uppercase">
+                  Diámetro pozo
                 </p>
-                <p className="font-mono-tech text-base font-extrabold text-[#0F172A] mt-0.5">
-                  Ø {formatMetros(pilote.diametro_proyecto_m)}
+                <p
+                  id="dato-diametro-auto"
+                  className="font-mono-tech text-base font-extrabold text-[#0F172A] mt-0.5 leading-tight"
+                >
+                  Ø {formatDiametroCm(diametroFusteAutoM)}
+                </p>
+                <p className="font-mono-tech text-[10px] text-slate-500 mt-0.5">
+                  ({formatMetros(diametroFusteAutoM)})
                 </p>
               </div>
 
               <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase">
-                  Prof. Teórica
+                <p className="text-[10px] font-bold text-slate-500 uppercase">
+                  Campana plano
                 </p>
-                <p className="font-mono-tech text-base font-extrabold text-[#0F172A] mt-0.5">
+                <p
+                  id="dato-campana-auto"
+                  className="font-mono-tech text-base font-extrabold text-[#0F172A] mt-0.5 leading-tight"
+                >
+                  {pilote.tiene_campana
+                    ? `Ø ${formatDiametroCm(diametroCampanaAutoM)}`
+                    : 'Sin camp.'}
+                </p>
+                <p className="font-mono-tech text-[10px] text-slate-500 mt-0.5">
+                  {pilote.tiene_campana
+                    ? `(${formatMetros(diametroCampanaAutoM)})`
+                    : 'Solo fuste'}
+                </p>
+              </div>
+
+              <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
+                <p className="text-[10px] font-bold text-slate-500 uppercase">
+                  Prof. teórica
+                </p>
+                <p className="font-mono-tech text-base font-extrabold text-[#0F172A] mt-0.5 leading-tight">
                   {formatMetros(pilote.profundidad_teorica_m)}
                 </p>
-              </div>
-
-              <div className="col-span-2 sm:col-span-1 bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase">
-                  {pilote.tiene_campana ? 'Ø Campana' : 'Vol. Teórico'}
-                </p>
-                <p className="font-mono-tech text-base font-extrabold text-[#0F172A] mt-0.5">
-                  {pilote.tiene_campana
-                    ? `Ø ${formatMetros(pilote.diametro_campana_proyecto_m)}`
-                    : `${volumenTeorico.toFixed(2)} m³`}
+                <p className="font-mono-tech text-[10px] text-slate-500 mt-0.5">
+                  ~{volumenTeorico.toFixed(2)} m³
                 </p>
               </div>
             </div>
-
-            {pilote.tiene_campana ? (
-              <p className="mt-2.5 text-xs font-medium text-slate-600 flex items-center justify-between">
-                <span>Volumen teórico estimado (fuste + campana):</span>
-                <span className="font-mono-tech font-bold text-[#0F172A]">
-                  {volumenTeorico.toFixed(2)} m³
-                </span>
-              </p>
-            ) : null}
           </div>
 
-          {/* BLOQUE 2: Formulario de Datos Reales */}
+          {/* BLOQUE 2: Carga rápida de obra */}
           <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-4 shadow-xs">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
-                Datos Reales de Ejecución
+                Datos de Ejecución en Obra
               </h3>
               <button
                 type="button"
@@ -284,14 +304,14 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
                 className="inline-flex items-center gap-1 text-xs font-bold text-[#0F172A] bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg border border-slate-300 transition-colors cursor-pointer"
               >
                 <ClipboardCopy className="w-3.5 h-3.5 text-amber-600" />
-                <span>Completar s/proyecto</span>
+                <span>Completar s/plano</span>
               </button>
             </div>
 
             {/* Selector de Estado */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-2">
-                Estado del pilote
+                Estado del pozo
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {ESTADOS_ORDEN.map((est) => {
@@ -321,15 +341,25 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
               </div>
             </div>
 
-            {/* Medidas reales */}
-            <div className="grid grid-cols-2 gap-3">
+            {/* Profundidad final + ¿Se hizo campana? (solo Sí / No) */}
+            <div className="space-y-3">
               <div>
-                <label
-                  htmlFor="input-prof-real"
-                  className="block text-xs font-bold text-slate-700 mb-1"
-                >
-                  Profundidad real (m)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="input-prof-real"
+                    className="block text-xs font-bold text-slate-700"
+                  >
+                    Profundidad final alcanzada (m)
+                  </label>
+                  {etiquetaPreviewPlano ? (
+                    <span
+                      id="preview-etiqueta-plano"
+                      className="font-mono-tech text-[11px] font-extrabold px-2 py-0.5 rounded bg-emerald-100 text-emerald-950 border border-emerald-400"
+                    >
+                      En plano: {etiquetaPreviewPlano}
+                    </span>
+                  ) : null}
+                </div>
                 <div className="relative">
                   <input
                     id="input-prof-real"
@@ -337,67 +367,57 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
                     inputMode="decimal"
                     value={profReal}
                     onChange={(e) => setProfReal(e.target.value)}
-                    placeholder={pilote.profundidad_teorica_m.toFixed(2)}
-                    className="w-full font-mono-tech font-bold text-base bg-slate-50 focus:bg-white text-[#0F172A] pl-3 pr-9 py-2.5 rounded-xl border-2 border-slate-300 focus:border-[#0F172A] focus:outline-none"
+                    placeholder={`Ej: ${Number(pilote.profundidad_teorica_m.toFixed(2))}`}
+                    className="w-full font-mono-tech font-extrabold text-lg bg-slate-50 focus:bg-white text-[#0F172A] pl-3.5 pr-10 py-2.5 rounded-xl border-2 border-slate-300 focus:border-[#0F172A] focus:outline-none"
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
+                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">
                     m
                   </span>
                 </div>
               </div>
 
+              {/* Solo Sí / No para la campana — sin llenar diámetros */}
               <div>
-                <label
-                  htmlFor="input-diam-fuste"
-                  className="block text-xs font-bold text-slate-700 mb-1"
-                >
-                  Diámetro real fuste (m)
-                </label>
-                <div className="relative">
-                  <input
-                    id="input-diam-fuste"
-                    type="text"
-                    inputMode="decimal"
-                    value={diamFusteReal}
-                    onChange={(e) => setDiamFusteReal(e.target.value)}
-                    placeholder={pilote.diametro_proyecto_m.toFixed(2)}
-                    className="w-full font-mono-tech font-bold text-base bg-slate-50 focus:bg-white text-[#0F172A] pl-3 pr-9 py-2.5 rounded-xl border-2 border-slate-300 focus:border-[#0F172A] focus:outline-none"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
-                    m
-                  </span>
+                <span className="block text-xs font-bold text-slate-700 mb-1.5">
+                  ¿Se hizo campana? (diámetros autocompletados del plano)
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    id="btn-campana-si"
+                    type="button"
+                    onClick={() => setCampanaRealizada(true)}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition-all cursor-pointer ${
+                      campanaRealizada
+                        ? 'bg-amber-500 text-[#0F172A] border-amber-600 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                    }`}
+                  >
+                    {campanaRealizada ? (
+                      <Check className="w-4 h-4 stroke-[2.8]" />
+                    ) : null}
+                    <span>Sí · c/c ({formatDiametroCm(diametroCampanaAutoM)})</span>
+                  </button>
+
+                  <button
+                    id="btn-campana-no"
+                    type="button"
+                    onClick={() => setCampanaRealizada(false)}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition-all cursor-pointer ${
+                      !campanaRealizada
+                        ? 'bg-[#0F172A] text-white border-[#0F172A] shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                    }`}
+                  >
+                    {!campanaRealizada ? (
+                      <Check className="w-4 h-4 stroke-[2.8]" />
+                    ) : null}
+                    <span>No · s/c (Sin camp.)</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Diámetro real de campana: SOLO visible si lleva campana */}
-              {pilote.tiene_campana ? (
-                <div>
-                  <label
-                    htmlFor="input-diam-campana"
-                    className="block text-xs font-bold text-amber-900 mb-1"
-                  >
-                    Diámetro real campana (m)
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="input-diam-campana"
-                      type="text"
-                      inputMode="decimal"
-                      value={diamCampanaReal}
-                      onChange={(e) => setDiamCampanaReal(e.target.value)}
-                      placeholder={
-                        pilote.diametro_campana_proyecto_m?.toFixed(2) ?? '1.00'
-                      }
-                      className="w-full font-mono-tech font-bold text-base bg-amber-50/50 focus:bg-white text-[#0F172A] pl-3 pr-9 py-2.5 rounded-xl border-2 border-amber-400 focus:border-[#0F172A] focus:outline-none"
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-amber-800">
-                      m
-                    </span>
-                  </div>
-                </div>
-              ) : null}
-
-              <div className={pilote.tiene_campana ? '' : 'col-span-2'}>
+              {/* Hormigón */}
+              <div>
                 <div className="flex items-center justify-between mb-1">
                   <label
                     htmlFor="input-hormigon"
@@ -425,7 +445,7 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
                     inputMode="decimal"
                     value={hormigonM3}
                     onChange={(e) => setHormigonM3(e.target.value)}
-                    placeholder={`Teórico: ${volumenTeorico.toFixed(2)}`}
+                    placeholder={`Teórico estimado: ${volumenTeorico.toFixed(2)}`}
                     className="w-full font-mono-tech font-bold text-base bg-slate-50 focus:bg-white text-[#0F172A] pl-3 pr-10 py-2.5 rounded-xl border-2 border-slate-300 focus:border-[#0F172A] focus:outline-none"
                   />
                   <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
