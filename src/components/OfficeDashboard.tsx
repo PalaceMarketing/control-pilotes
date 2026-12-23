@@ -1,15 +1,19 @@
 import {
   AlertTriangle,
+  Archive,
+  Building2,
   Camera,
   CheckCircle2,
   Clock3,
   Download,
   Eye,
+  FolderPlus,
   Layers,
   MessageSquareText,
   ScanLine,
   Search,
   Sparkles,
+  Upload,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -33,10 +37,13 @@ import {
 
 interface OfficeDashboardProps {
   obra: Obra;
-  plano: Plano;
+  plano: Plano | null;
   pilotes: PiloteConRegistro[];
+  cantidadArchivadas: number;
   onAbrirDetallePilote: (pilote: PiloteConRegistro) => void;
   onAbrirModalPlano: () => void;
+  onAbrirNuevaObra: () => void;
+  onAbrirGestionObras: () => void;
   onExportadoCsv: (nombreArchivo: string, cantidad: number) => void;
 }
 
@@ -44,8 +51,11 @@ export function OfficeDashboard({
   obra,
   plano,
   pilotes,
+  cantidadArchivadas,
   onAbrirDetallePilote,
   onAbrirModalPlano,
+  onAbrirNuevaObra,
+  onAbrirGestionObras,
   onExportadoCsv,
 }: OfficeDashboardProps) {
   const [filtroEstado, setFiltroEstado] = useState<EstadoPilote | 'todos'>('todos');
@@ -109,7 +119,7 @@ export function OfficeDashboard({
       className="space-y-4 sm:space-y-5"
     >
       {/* Encabezado contextual de obra + acciones de oficina */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono-tech text-xs font-bold bg-slate-100 text-[#0F172A] px-2 py-0.5 rounded border border-slate-300">
@@ -118,14 +128,45 @@ export function OfficeDashboard({
             <h2 className="text-base sm:text-lg font-extrabold text-[#0F172A]">
               {obra.nombre}
             </h2>
+            {!obra.activa ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full">
+                <Archive className="w-3 h-3" />
+                Obra archivada
+              </span>
+            ) : null}
           </div>
           <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
             {obra.ubicacion} · Plano activo:{' '}
-            <span className="font-semibold text-slate-800">{plano.nombre}</span>
+            <span className="font-semibold text-slate-800">
+              {plano ? plano.nombre : 'Sin plano cargado todavía'}
+            </span>
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-nueva-obra"
+            type="button"
+            onClick={onAbrirNuevaObra}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-[#0F172A] border border-slate-300 text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+          >
+            <FolderPlus className="w-4 h-4 text-[#F59E0B]" />
+            <span>Nueva obra</span>
+          </button>
+
+          <button
+            id="btn-gestionar-obras"
+            type="button"
+            onClick={onAbrirGestionObras}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-[#0F172A] border border-slate-300 text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+          >
+            <Building2 className="w-4 h-4 text-slate-600" />
+            <span>
+              Gestionar obras
+              {cantidadArchivadas > 0 ? ` (${cantidadArchivadas} arch.)` : ''}
+            </span>
+          </button>
+
           <button
             id="btn-subir-nuevo-plano"
             type="button"
@@ -133,7 +174,7 @@ export function OfficeDashboard({
             className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
           >
             <ScanLine className="w-4 h-4 text-[#F59E0B]" />
-            <span>Subir nuevo plano</span>
+            <span>{plano ? 'Subir nuevo plano' : 'Subir primer plano'}</span>
           </button>
 
           <button
@@ -148,6 +189,32 @@ export function OfficeDashboard({
           </button>
         </div>
       </div>
+
+      {/* Aviso destacado cuando una obra nueva todavía no tiene plano cargado */}
+      {!plano ? (
+        <div className="bg-amber-50/90 border-2 border-dashed border-amber-400 rounded-2xl p-6 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-[#F59E0B] text-[#0F172A] flex items-center justify-center mx-auto shadow-xs">
+            <Upload className="w-6 h-6" />
+          </div>
+          <div>
+            <h3 className="text-base font-extrabold text-[#0F172A]">
+              Esta obra está lista para recibir su plano
+            </h3>
+            <p className="text-xs sm:text-sm text-amber-950/80 max-w-lg mx-auto mt-1">
+              Subí el PDF o imagen del plano de replanteo para que la IA detecte los pozos.
+              Apenas lo apliques, los operarios lo verán automáticamente en sus celulares.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onAbrirModalPlano}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-sm font-extrabold shadow-sm cursor-pointer transition-colors"
+          >
+            <ScanLine className="w-4 h-4 text-[#F59E0B]" />
+            <span>Subir y escanear plano ahora</span>
+          </button>
+        </div>
+      ) : null}
 
       {/* Tarjetas KPI (5 métricas principales) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">

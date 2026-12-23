@@ -14,6 +14,8 @@ export type PlantillaSvgPlano = 'torre_sur' | 'nave_industrial';
 
 export type RotacionPlano = 0 | 90 | 180 | 270;
 
+export type OperarioNombre = 'Mateo' | 'Agustín' | 'Franco' | 'Maxi';
+
 export interface Obra {
   id: string;
   codigo_obra: string;
@@ -23,6 +25,15 @@ export interface Obra {
   contratista: string;
   fecha_inicio: string;
   activa: boolean;
+  archivada_en?: string | null;
+}
+
+export interface NuevaObraInput {
+  nombre: string;
+  ubicacion: string;
+  cliente: string;
+  codigo_obra?: string;
+  contratista?: string;
 }
 
 export interface Plano {
@@ -104,4 +115,12 @@ export interface NuevoPiloteInput {
   tiene_campana: boolean;
   diametro_campana_proyecto_m: number | null;
   profundidad_teorica_m: number;
+}
+
+export interface DatabaseSnapshot {
+  obras: Obra[];
+  planos: Plano[];
+  pilotes: Pilote[];
+  registros_obra: RegistroObra[];
+  updated_at?: string;
 }

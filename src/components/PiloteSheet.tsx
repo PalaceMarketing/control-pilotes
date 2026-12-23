@@ -32,6 +32,7 @@ import {
 
 interface PiloteSheetProps {
   pilote: PiloteConRegistro | null;
+  operarioActivo?: string | null;
   onCerrar: () => void;
   onGuardar: (piloteId: string, datos: RegistroObraInput) => Promise<void>;
 }
@@ -43,7 +44,12 @@ const NOTAS_RAPIDAS = [
   'Hormigonado continuo sin incidencias',
 ];
 
-export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
+export function PiloteSheet({
+  pilote,
+  operarioActivo,
+  onCerrar,
+  onGuardar,
+}: PiloteSheetProps) {
   const regInicial = pilote?.registro;
   const [estado, setEstado] = useState<EstadoPilote>(
     regInicial?.estado ?? 'pendiente'
@@ -63,7 +69,9 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
       ? regInicial.hormigon_m3.toFixed(2)
       : ''
   );
-  const [operario, setOperario] = useState(regInicial?.operario || '');
+  const [operario, setOperario] = useState(
+    operarioActivo || regInicial?.operario || ''
+  );
   const [observaciones, setObservaciones] = useState(
     regInicial?.observaciones || ''
   );
@@ -470,7 +478,7 @@ export function PiloteSheet({ pilote, onCerrar, onGuardar }: PiloteSheetProps) {
                   type="text"
                   value={operario}
                   onChange={(e) => setOperario(e.target.value)}
-                  placeholder="Ej: Martín Gómez"
+                  placeholder="Ej: Mateo"
                   className="w-full text-sm font-semibold bg-slate-50 focus:bg-white text-[#0F172A] pl-9 pr-3 py-2.5 rounded-xl border-2 border-slate-300 focus:border-[#0F172A] focus:outline-none"
                 />
               </div>

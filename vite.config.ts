@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
@@ -519,10 +521,477 @@ function geminiBlueprintPlugin(env: Record<string, string>): Plugin {
   };
 }
 
+interface LocalDbSnapshot {
+  obras: Array<Record<string, unknown>>;
+  planos: Array<Record<string, unknown>>;
+  pilotes: Array<Record<string, unknown>>;
+  registros_obra: Array<Record<string, unknown>>;
+  updated_at?: string;
+}
+
+function localSyncPlugin(): Plugin {
+  const dbDir = path.resolve(process.cwd(), '.local-db');
+  const uploadsDir = path.join(dbDir, 'uploads');
+  const statePath = path.join(dbDir, 'state.json');
+
+  function ensureDirs(): void {
+    fs.mkdirSync(path.join(uploadsDir, 'planos'), { recursive: true });
+    fs.mkdirSync(path.join(uploadsDir, 'fotos'), { recursive: true });
+  }
+
+  function leerLocal(): LocalDbSnapshot | null {
+    try {
+      if (!fs.existsSync(statePath)) return null;
+      const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8')) as Partial<LocalDbSnapshot>;
+      if (
+        Array.isArray(parsed.obras) &&
+        Array.isArray(parsed.planos) &&
+        Array.isArray(parsed.pilotes) &&
+        Array.isArray(parsed.registros_obra)
+      ) {
+        return parsed as LocalDbSnapshot;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function guardarLocal(snapshot: LocalDbSnapshot): LocalDbSnapshot {
+    ensureDirs();
+    const conMarca: LocalDbSnapshot = {
+      ...snapshot,
+      updated_at: new Date().toISOString(),
+    };
+    fs.writeFileSync(statePath, JSON.stringify(conMarca, null, 2), 'utf8');
+    return conMarca;
+  }
+
+  function generarCodigoObraLocal(nombre: string, cantidad: number): string {
+    const limpio = nombre
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9\s]/g, '')
+      .trim()
+      .toUpperCase();
+    const iniciales = limpio
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p.slice(0, 2))
+      .join('')
+      .slice(0, 4);
+    return `OBR-${iniciales || 'NUE'}-${String(cantidad + 1).padStart(3, '0')}`;
+  }
+
+  function aplicarAccionLocal(
+    db: LocalDbSnapshot,
+    accion: Record<string, unknown>
+  ): { nextDb: LocalDbSnapshot; resultado: unknown } {
+    const ahora = new Date().toISOString();
+    const tipo = String(accion.tipo || '');
+
+    switch (tipo) {
+      case 'upsert_registro': {
+        const obraId = String(accion.obraId || '');
+        const piloteId = String(accion.piloteId || '');
+        const inp = (accion.input || {}) as Record<string, unknown>;
+        const idx = db.registros_obra.findIndex((r) => r.pilote_id === piloteId);
+        const actualizado = {
+          id:
+            idx >= 0
+              ? String(db.registros_obra[idx].id)
+              : `reg-${piloteId}-${Date.now()}`,
+          pilote_id: piloteId,
+          obra_id: obraId,
+          estado: String(inp.estado || 'pendiente'),
+          profundidad_real_m:
+            typeof inp.profundidad_real_m === 'number'
+              ? inp.profundidad_real_m
+              : null,
+          diametro_fuste_real_m:
+            typeof inp.diametro_fuste_real_m === 'number'
+              ? inp.diametro_fuste_real_m
+              : null,
+          campana_realizada:
+            typeof inp.campana_realizada === 'boolean'
+              ? inp.campana_realizada
+              : null,
+          diametro_campana_real_m:
+            typeof inp.diametro_campana_real_m === 'number'
+              ? inp.diametro_campana_real_m
+              : null,
+          hormigon_m3: typeof inp.hormigon_m3 === 'number' ? inp.hormigon_m3 : null,
+          operario: String(inp.operario || '').trim(),
+          observaciones: String(inp.observaciones || '').trim(),
+          foto_url: typeof inp.foto_url === 'string' ? inp.foto_url : null,
+          foto_nombre: typeof inp.foto_nombre === 'string' ? inp.foto_nombre : null,
+          actualizado_en: ahora,
+        };
+        const registros = [...db.registros_obra];
+        if (idx >= 0) registros[idx] = actualizado;
+        else registros.push(actualizado);
+        return { nextDb: { ...db, registros_obra: registros }, resultado: actualizado };
+      }
+
+      case 'crear_obra': {
+        const inp = (accion.input || {}) as Record<string, unknown>;
+        const nombre = String(inp.nombre || '').trim();
+        if (!nombre) throw new Error('El nombre de la obra es obligatorio.');
+        const id = `obra-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const cod = String(inp.codigo_obra || '').trim().toUpperCase();
+        const nuevaObra = {
+          id,
+          codigo_obra: cod || generarCodigoObraLocal(nombre, db.obras.length),
+          nombre,
+          ubicacion: String(inp.ubicacion || '').trim() || 'Córdoba, Argentina',
+          cliente: String(inp.cliente || '').trim() || 'Cliente particular',
+          contratista:
+            String(inp.contratista || '').trim() || 'Fundaciones Centro S.R.L.',
+          fecha_inicio: ahora.slice(0, 10),
+          activa: true,
+          archivada_en: null,
+        };
+        return {
+          nextDb: { ...db, obras: [nuevaObra, ...db.obras] },
+          resultado: nuevaObra,
+        };
+      }
+
+      case 'archivar_obra': {
+        const obraId = String(accion.obraId || '');
+        const obras = db.obras.map((o) =>
+          o.id === obraId ? { ...o, activa: false, archivada_en: ahora } : o
+        );
+        return { nextDb: { ...db, obras }, resultado: { archivada: obraId } };
+      }
+
+      case 'reactivar_obra': {
+        const obraId = String(accion.obraId || '');
+        const obras = db.obras.map((o) =>
+          o.id === obraId ? { ...o, activa: true, archivada_en: null } : o
+        );
+        return { nextDb: { ...db, obras }, resultado: { reactivada: obraId } };
+      }
+
+      case 'eliminar_obra': {
+        const obraId = String(accion.obraId || '');
+        return {
+          nextDb: {
+            ...db,
+            obras: db.obras.filter((o) => o.id !== obraId),
+            planos: db.planos.filter((p) => p.obra_id !== obraId),
+            pilotes: db.pilotes.filter((p) => p.obra_id !== obraId),
+            registros_obra: db.registros_obra.filter((r) => r.obra_id !== obraId),
+          },
+          resultado: { eliminada: obraId },
+        };
+      }
+
+      case 'crear_pilote': {
+        const obraId = String(accion.obraId || '');
+        const planoId = String(accion.planoId || '');
+        const inp = (accion.input || {}) as Record<string, unknown>;
+        const id = `pil-${obraId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const tieneCampana = Boolean(inp.tiene_campana);
+        const nuevoPilote = {
+          id,
+          obra_id: obraId,
+          plano_id: planoId,
+          codigo: String(inp.codigo || 'P1').trim().toUpperCase(),
+          eje_x: String(inp.eje_x || 'A'),
+          eje_y: String(inp.eje_y || '1'),
+          pos_x: Number(Number(inp.pos_x ?? 50).toFixed(2)),
+          pos_y: Number(Number(inp.pos_y ?? 50).toFixed(2)),
+          diametro_proyecto_m: Number(inp.diametro_proyecto_m ?? 0.5),
+          tiene_campana: tieneCampana,
+          diametro_campana_proyecto_m: tieneCampana
+            ? typeof inp.diametro_campana_proyecto_m === 'number'
+              ? inp.diametro_campana_proyecto_m
+              : null
+            : null,
+          profundidad_teorica_m: Number(inp.profundidad_teorica_m ?? 9),
+        };
+        const nuevoRegistro = {
+          id: `reg-${id}`,
+          pilote_id: id,
+          obra_id: obraId,
+          estado: 'pendiente',
+          profundidad_real_m: null,
+          diametro_fuste_real_m: null,
+          diametro_campana_real_m: null,
+          hormigon_m3: null,
+          operario: '',
+          observaciones: '',
+          foto_url: null,
+          foto_nombre: null,
+          actualizado_en: null,
+        };
+        return {
+          nextDb: {
+            ...db,
+            pilotes: [...db.pilotes, nuevoPilote],
+            registros_obra: [...db.registros_obra, nuevoRegistro],
+          },
+          resultado: { ...nuevoPilote, registro: nuevoRegistro },
+        };
+      }
+
+      case 'aplicar_plano': {
+        const obraId = String(accion.obraId || '');
+        const planoNuevo = accion.planoNuevo as Record<string, unknown>;
+        const detectados = Array.isArray(accion.pilotesDetectados)
+          ? (accion.pilotesDetectados as Array<Record<string, unknown>>)
+          : [];
+        const planoId = `plano-${obraId}-${Date.now()}`;
+        const plano = {
+          ...planoNuevo,
+          id: planoId,
+          obra_id: obraId,
+          actualizado_en: ahora,
+        };
+        const pilotesOtras = db.pilotes.filter((p) => p.obra_id !== obraId);
+        const registrosOtras = db.registros_obra.filter(
+          (r) => r.obra_id !== obraId
+        );
+        const baseTs = Date.now();
+        const nuevosPilotes: Array<Record<string, unknown>> = [];
+        const nuevosRegistros: Array<Record<string, unknown>> = [];
+        detectados.forEach((item, index) => {
+          const pid = `pil-ia-${baseTs}-${index}`;
+          const tieneCampana = Boolean(item.tiene_campana);
+          nuevosPilotes.push({
+            id: pid,
+            obra_id: obraId,
+            plano_id: planoId,
+            codigo: String(item.codigo || `P${index + 1}`).trim().toUpperCase(),
+            eje_x: String(item.eje_x || 'P'),
+            eje_y: String(item.eje_y || String(index + 1)),
+            pos_x: Number(Number(item.pos_x ?? 50).toFixed(2)),
+            pos_y: Number(Number(item.pos_y ?? 50).toFixed(2)),
+            diametro_proyecto_m: Number(item.diametro_proyecto_m ?? 0.5),
+            tiene_campana: tieneCampana,
+            diametro_campana_proyecto_m: tieneCampana
+              ? typeof item.diametro_campana_proyecto_m === 'number'
+                ? item.diametro_campana_proyecto_m
+                : null
+              : null,
+            profundidad_teorica_m: Number(item.profundidad_teorica_m ?? 9),
+          });
+          nuevosRegistros.push({
+            id: `reg-${pid}`,
+            pilote_id: pid,
+            obra_id: obraId,
+            estado: 'pendiente',
+            profundidad_real_m: null,
+            diametro_fuste_real_m: null,
+            diametro_campana_real_m: null,
+            hormigon_m3: null,
+            operario: '',
+            observaciones: '',
+            foto_url: null,
+            foto_nombre: null,
+            actualizado_en: null,
+          });
+        });
+
+        return {
+          nextDb: {
+            ...db,
+            planos: [...db.planos, plano],
+            pilotes: [...pilotesOtras, ...nuevosPilotes],
+            registros_obra: [...registrosOtras, ...nuevosRegistros],
+          },
+          resultado: {
+            plano,
+            pilotes: nuevosPilotes.map((p, idx) => ({
+              ...p,
+              registro: nuevosRegistros[idx],
+            })),
+          },
+        };
+      }
+
+      case 'actualizar_rotacion': {
+        const planoId = String(accion.planoId || '');
+        const rotacion = Number(accion.rotacion ?? 0);
+        const planos = db.planos.map((pl) =>
+          pl.id === planoId ? { ...pl, rotacion_grados: rotacion } : pl
+        );
+        return { nextDb: { ...db, planos }, resultado: { ok: true } };
+      }
+
+      case 'actualizar_coordenadas': {
+        const lista = Array.isArray(accion.actualizaciones)
+          ? (accion.actualizaciones as Array<{
+              id: string;
+              pos_x: number;
+              pos_y: number;
+            }>)
+          : [];
+        const mapa = new Map(lista.map((u) => [u.id, u]));
+        const pilotes = db.pilotes.map((p) => {
+          const upd = mapa.get(String(p.id));
+          if (!upd) return p;
+          return {
+            ...p,
+            pos_x: Number(upd.pos_x.toFixed(2)),
+            pos_y: Number(upd.pos_y.toFixed(2)),
+          };
+        });
+        return { nextDb: { ...db, pilotes }, resultado: { ok: true } };
+      }
+
+      default:
+        throw new Error(`Acción desconocida: ${tipo}`);
+    }
+  }
+
+  const attachSync = (middlewares: {
+    use: (
+      handler: (
+        req: IncomingMessage,
+        res: ServerResponse,
+        next: () => void
+      ) => void
+    ) => void;
+  }) => {
+    middlewares.use(async (req, res, next) => {
+      const [urlPath] = (req.url || '').split('?');
+
+      if (urlPath === '/api/datos' && req.method === 'GET') {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        sendJson(res, 200, { snapshot: leerLocal(), synced: true });
+        return;
+      }
+
+      if (urlPath === '/api/datos' && req.method === 'POST') {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        try {
+          const body = await readJsonBody<Record<string, unknown>>(req);
+          const actual = leerLocal();
+          if (body.tipo === 'inicializar_si_vacio') {
+            if (actual) {
+              sendJson(res, 200, {
+                snapshot: actual,
+                resultado: { initialized: false },
+              });
+              return;
+            }
+            const guardado = guardarLocal(body.snapshot as LocalDbSnapshot);
+            sendJson(res, 200, {
+              snapshot: guardado,
+              resultado: { initialized: true },
+            });
+            return;
+          }
+          if (body.tipo === 'reiniciar_demo') {
+            const guardado = guardarLocal(body.snapshot as LocalDbSnapshot);
+            sendJson(res, 200, {
+              snapshot: guardado,
+              resultado: { reset: true },
+            });
+            return;
+          }
+          const base: LocalDbSnapshot = actual ?? {
+            obras: [],
+            planos: [],
+            pilotes: [],
+            registros_obra: [],
+          };
+          const { nextDb, resultado } = aplicarAccionLocal(base, body);
+          const guardado = guardarLocal(nextDb);
+          sendJson(res, 200, { snapshot: guardado, resultado });
+        } catch (err) {
+          sendJson(res, 400, {
+            error:
+              err instanceof Error ? err.message : 'Error al guardar datos.',
+          });
+        }
+        return;
+      }
+
+      if (urlPath === '/api/archivos/subir' && req.method === 'POST') {
+        res.setHeader('Cache-Control', 'no-store');
+        try {
+          const body = await readJsonBody<{
+            carpeta?: 'planos' | 'fotos';
+            nombre?: string;
+            mimeType?: string;
+            dataBase64?: string;
+          }>(req);
+          const carpeta = body.carpeta === 'fotos' ? 'fotos' : 'planos';
+          const mimeType = body.mimeType || 'image/webp';
+          const ext = mimeType.includes('webp')
+            ? 'webp'
+            : mimeType.includes('png')
+              ? 'png'
+              : 'jpg';
+          const safe = (body.nombre || `archivo.${ext}`)
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-zA-Z0-9._-]/g, '-')
+            .slice(0, 64);
+          const fileName = `${Date.now()}-${safe.includes('.') ? safe : `${safe}.${ext}`}`;
+          ensureDirs();
+          const fullPath = path.join(uploadsDir, carpeta, fileName);
+          fs.writeFileSync(fullPath, Buffer.from(body.dataBase64 || '', 'base64'));
+          sendJson(res, 200, { url: `/local-uploads/${carpeta}/${fileName}` });
+        } catch (err) {
+          sendJson(res, 400, {
+            error:
+              err instanceof Error ? err.message : 'Error al subir archivo.',
+          });
+        }
+        return;
+      }
+
+      if (urlPath.startsWith('/local-uploads/') && req.method === 'GET') {
+        const rel = urlPath.replace(/^\/local-uploads\//, '');
+        const resolved = path.resolve(uploadsDir, rel);
+        if (
+          resolved.startsWith(uploadsDir) &&
+          fs.existsSync(resolved) &&
+          fs.statSync(resolved).isFile()
+        ) {
+          const ext = path.extname(resolved).toLowerCase();
+          const contentType =
+            ext === '.webp'
+              ? 'image/webp'
+              : ext === '.png'
+                ? 'image/png'
+                : 'image/jpeg';
+          res.statusCode = 200;
+          res.setHeader('Content-Type', contentType);
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+          fs.createReadStream(resolved).pipe(res);
+          return;
+        }
+      }
+
+      next();
+    });
+  };
+
+  return {
+    name: 'pilotar-local-sync-api',
+    configureServer(server) {
+      attachSync(server.middlewares);
+    },
+    configurePreviewServer(server) {
+      attachSync(server.middlewares);
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   return {
-    plugins: [react(), tailwindcss(), geminiBlueprintPlugin(env)],
+    plugins: [
+      react(),
+      tailwindcss(),
+      geminiBlueprintPlugin(env),
+      localSyncPlugin(),
+    ],
   };
 });
