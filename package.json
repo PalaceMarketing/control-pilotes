@@ -10,6 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/filesystem": "^8.1.7",
+    "@capacitor/share": "^8.0.4",
     "@tailwindcss/vite": "^4.3.5",
     "@vercel/blob": "^3.0.1",
     "lucide-react": "^1.94.0",
@@ -19,6 +23,7 @@
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

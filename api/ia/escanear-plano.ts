@@ -140,6 +140,17 @@ function normalizarPilotes(pilotesRaw: DetectedPileRaw[]) {
   });
 }
 
+const CORS_HEADERS = {
+  'Cache-Control': 'no-store',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
+export function OPTIONS(): Response {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function POST(request: Request): Promise<Response> {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const primaryModel = (
@@ -149,7 +160,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!apiKey) {
     return Response.json(
       { error: 'GEMINI_API_KEY no está configurada en Vercel.' },
-      { status: 503 }
+      { status: 503, headers: CORS_HEADERS }
     );
   }
 
@@ -157,13 +168,16 @@ export async function POST(request: Request): Promise<Response> {
   try {
     body = (await request.json()) as ScanRequestBody;
   } catch {
-    return Response.json({ error: 'Cuerpo JSON inválido.' }, { status: 400 });
+    return Response.json(
+      { error: 'Cuerpo JSON inválido.' },
+      { status: 400, headers: CORS_HEADERS }
+    );
   }
 
   if (!body.dataBase64 || !body.mimeType) {
     return Response.json(
       { error: 'Faltan dataBase64 o mimeType del plano a escanear.' },
-      { status: 400 }
+      { status: 400, headers: CORS_HEADERS }
     );
   }
 
@@ -233,7 +247,10 @@ export async function POST(request: Request): Promise<Response> {
         if ([400, 404, 429, 503].includes(geminiResp.status)) {
           continue;
         }
-        return Response.json({ error: detail }, { status: geminiResp.status });
+        return Response.json(
+          { error: detail },
+          { status: geminiResp.status, headers: CORS_HEADERS }
+        );
       }
 
       const data = JSON.parse(rawText) as {
@@ -262,7 +279,7 @@ export async function POST(request: Request): Promise<Response> {
           pilotes,
         },
         {
-          headers: { 'Cache-Control': 'no-store' },
+          headers: CORS_HEADERS,
         }
       );
     } catch (err) {
@@ -271,5 +288,8 @@ export async function POST(request: Request): Promise<Response> {
     }
   }
 
-  return Response.json({ error: lastError }, { status: 502 });
+  return Response.json(
+    { error: lastError },
+    { status: 502, headers: CORS_HEADERS }
+  );
 }

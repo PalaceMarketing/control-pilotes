@@ -1,4 +1,4 @@
-import { CheckCircle2, HardHat, UserCheck } from 'lucide-react';
+import { CheckCircle2, HardHat, Lock, UserCheck } from 'lucide-react';
 import { OPERARIOS_OBRA } from '../data/mockData';
 import type { OperarioNombre } from '../types/database';
 
@@ -8,6 +8,7 @@ interface SelectorOperarioModalProps {
   puedeCerrar: boolean;
   onSeleccionar: (operario: OperarioNombre) => void;
   onCerrar?: () => void;
+  onIrAOficina?: () => void;
 }
 
 const INICIALES_COLOR: Record<OperarioNombre, string> = {
@@ -23,6 +24,7 @@ export function SelectorOperarioModal({
   puedeCerrar,
   onSeleccionar,
   onCerrar,
+  onIrAOficina,
 }: SelectorOperarioModalProps) {
   if (!abierto) return null;
 
@@ -110,6 +112,20 @@ export function SelectorOperarioModal({
               </button>
             ) : null}
           </div>
+
+          {onIrAOficina ? (
+            <div className="pt-3 border-t border-slate-200 flex justify-center">
+              <button
+                id="btn-acceso-oficina-modal"
+                type="button"
+                onClick={onIrAOficina}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-[#0F172A] hover:bg-slate-200/70 transition-colors cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5 text-slate-500" />
+                <span>Soy de Oficina Técnica (ingresar con PIN)</span>
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

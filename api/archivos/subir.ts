@@ -9,7 +9,14 @@ interface UploadBody {
 
 const NO_CACHE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
 };
+
+export function OPTIONS(): Response {
+  return new Response(null, { status: 204, headers: NO_CACHE_HEADERS });
+}
 
 function sanitizarNombre(nombre: string, extFallback: string): string {
   const limpio = nombre

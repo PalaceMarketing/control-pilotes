@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Escudo ámbar de obra centrado dentro de la zona segura adaptativa -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M34,26 L74,26 C78.4,26 82,29.6 82,34 L82,74 C82,78.4 78.4,82 74,82 L34,82 C29.6,82 26,78.4 26,74 L26,34 C26,29.6 29.6,26 34,26 Z" />
+    <!-- Círculo exterior del pozo -->
+    <path
+        android:strokeColor="#0F172A"
+        android:strokeWidth="5.2"
+        android:fillColor="#00000000"
+        android:pathData="M54,38 A16,16 0 1,1 53.99,38 Z" />
+    <!-- Centro del pilote -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M54,49.5 A4.5,4.5 0 1,1 53.99,49.5 Z" />
+    <!-- Ejes ortogonales de replanteo -->
+    <path
+        android:strokeColor="#0F172A"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,30 L54,38 M54,70 L54,78 M30,54 L38,54 M70,54 L78,54" />
+</vector>

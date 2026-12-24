@@ -1,4 +1,5 @@
 import type { NuevoPiloteInput } from '../types/database';
+import { apiUrl } from '../utils/apiBase';
 
 export interface EstadoIA {
   configurado: boolean;
@@ -23,7 +24,7 @@ interface ScanJobPollResponse {
 
 export async function consultarEstadoIA(): Promise<EstadoIA> {
   try {
-    const resp = await fetch('/api/ia/estado');
+    const resp = await fetch(apiUrl('/api/ia/estado'));
     if (!resp.ok) {
       return { configurado: false, modelo: '' };
     }
@@ -65,7 +66,7 @@ export async function escanearPlanoConGemini(
 
   if (modoApi === 'sync') {
     onProgreso?.('Analizando plano real con Gemini Vision...', 55);
-    const resp = await fetch('/api/ia/escanear-plano', {
+    const resp = await fetch(apiUrl('/api/ia/escanear-plano'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(bodyParams),
@@ -84,7 +85,7 @@ export async function escanearPlanoConGemini(
   }
 
   // Modo asíncrono local
-  const startResp = await fetch('/api/ia/iniciar-escaneo', {
+  const startResp = await fetch(apiUrl('/api/ia/iniciar-escaneo'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(bodyParams),
@@ -105,7 +106,7 @@ export async function escanearPlanoConGemini(
     await new Promise((resolve) => window.setTimeout(resolve, 900));
 
     const pollResp = await fetch(
-      `/api/ia/trabajo?id=${encodeURIComponent(jobId)}`
+      apiUrl(`/api/ia/trabajo?id=${encodeURIComponent(jobId)}`)
     );
     const job = await parseJsonSafe<ScanJobPollResponse>(pollResp);
 

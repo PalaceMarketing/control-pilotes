@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import type { Obra, PiloteConRegistro } from '../types/database';
 import {
   ESTADO_CONFIG,
@@ -15,7 +18,9 @@ function escapeCsvCell(value: string | number | null | undefined): string {
 }
 
 /**
- * Genera y descarga el Parte Diario en formato CSV compatible con Microsoft Excel (UTF-8 con BOM).
+ * Genera y exporta el Parte Diario en formato CSV compatible con Excel (UTF-8 con BOM).
+ * - En Android nativo (APK Capacitor): guarda en caché y abre el menú compartir de Android (WhatsApp, Drive, Mail, Archivos).
+ * - En navegador web: descarga el archivo .csv directamente.
  */
 export function exportarParteDiarioCsv(
   obra: Obra,
@@ -68,9 +73,7 @@ export function exportarParteDiarioCsv(
     ...filas.map((fila) => fila.map(escapeCsvCell).join(',')),
   ].join('\r\n');
 
-  const blob = new Blob(['\uFEFF' + contenido], {
-    type: 'text/csv;charset=utf-8;',
-  });
+  const contenidoConBom = '\uFEFF' + contenido;
 
   const hoy = new Date();
   const fechaSlug = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
@@ -81,6 +84,32 @@ export function exportarParteDiarioCsv(
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
   const nombreArchivo = `parte-diario-${obraSlug}-${fechaSlug}.csv`;
+
+  if (Capacitor.isNativePlatform()) {
+    void (async () => {
+      try {
+        const res = await Filesystem.writeFile({
+          path: nombreArchivo,
+          data: contenidoConBom,
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8,
+        });
+        await Share.share({
+          title: `Parte Diario — ${obra.nombre}`,
+          text: `Parte Diario de pilotes: ${obra.nombre}`,
+          url: res.uri,
+          dialogTitle: 'Compartir o guardar Parte Diario (CSV)',
+        });
+      } catch {
+        // Si el usuario cancela el diálogo compartir, ignoramos sin error
+      }
+    })();
+    return nombreArchivo;
+  }
+
+  const blob = new Blob([contenidoConBom], {
+    type: 'text/csv;charset=utf-8;',
+  });
 
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

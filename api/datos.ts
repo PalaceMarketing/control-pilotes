@@ -83,7 +83,14 @@ interface AccionBody {
 
 const NO_CACHE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
 };
+
+export function OPTIONS(): Response {
+  return new Response(null, { status: 204, headers: NO_CACHE_HEADERS });
+}
 
 function esSnapshotValido(data: unknown): data is DatabaseSnapshot {
   if (!data || typeof data !== 'object') return false;

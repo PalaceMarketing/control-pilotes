@@ -14,6 +14,7 @@ import type {
   RegistroObraInput,
   RotacionPlano,
 } from '../types/database';
+import { apiUrl } from '../utils/apiBase';
 
 const STORAGE_KEY = 'pilotar_control_pilotes_db_v4';
 
@@ -114,7 +115,7 @@ export async function sincronizarEstadoRemoto(): Promise<{
   enNube: boolean;
 }> {
   try {
-    const resp = await fetch(`/api/datos?t=${Date.now()}`, {
+    const resp = await fetch(apiUrl(`/api/datos?t=${Date.now()}`), {
       cache: 'no-store',
     });
 
@@ -131,7 +132,7 @@ export async function sincronizarEstadoRemoto(): Promise<{
 
       // Primer inicio en la nube: sembrar obras demo una sola vez
       const inicial: MockDatabaseSnapshot = crearMockDatabaseInicial();
-      const seedResp = await fetch('/api/datos', {
+      const seedResp = await fetch(apiUrl('/api/datos'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -162,7 +163,7 @@ async function ejecutarAccionRemota<T>(
   fallbackLocal: (db: DatabaseSnapshot) => { nextDb: DatabaseSnapshot; resultado: T }
 ): Promise<{ snapshot: DatabaseSnapshot; resultado: T; enNube: boolean }> {
   try {
-    const resp = await fetch('/api/datos', {
+    const resp = await fetch(apiUrl('/api/datos'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -299,7 +300,7 @@ export async function subirArchivoImagen(
   if (!base64) return dataUrlOrUrl;
 
   try {
-    const resp = await fetch('/api/archivos/subir', {
+    const resp = await fetch(apiUrl('/api/archivos/subir'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

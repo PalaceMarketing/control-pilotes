@@ -1,6 +1,7 @@
 import {
   Building2,
   FolderPlus,
+  Lock,
   RefreshCw,
   RotateCcw,
   ScanLine,
@@ -44,6 +45,7 @@ import type {
   RegistroObraInput,
   RotacionPlano,
 } from './types/database';
+import { API_BASE_URL } from './utils/apiBase';
 import { ESTADO_CONFIG } from './utils/formatters';
 
 const SESSION_OPERARIO_KEY = 'pilotar_operario_activo_v1';
@@ -294,7 +296,9 @@ export default function App() {
   }
 
   async function handleCopiarLinkObra() {
-    const linkObra = `${window.location.origin}/`;
+    const linkObra = API_BASE_URL
+      ? `${API_BASE_URL}/`
+      : `${window.location.origin}/`;
     try {
       await navigator.clipboard.writeText(linkObra);
       mostrarToast(
@@ -667,9 +671,21 @@ export default function App() {
               <span>Restaurar datos demo</span>
             </button>
           ) : (
-            <span className="font-semibold text-slate-500">
-              Operario: {operarioActivo ?? 'Sin seleccionar'}
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="font-semibold text-slate-500">
+                Operario: {operarioActivo ?? 'Sin seleccionar'}
+              </span>
+              <button
+                id="btn-acceso-oficina-footer"
+                type="button"
+                onClick={() => navegarA('/oficina')}
+                className="inline-flex items-center gap-1 font-bold text-slate-600 hover:text-[#0F172A] px-2 py-1 rounded-lg hover:bg-slate-100 cursor-pointer transition-colors"
+                title="Ingresar al portal de Oficina Técnica (requiere PIN)"
+              >
+                <Lock className="w-3 h-3" />
+                <span>Acceso Oficina</span>
+              </button>
+            </div>
           )}
         </div>
       </footer>
@@ -682,6 +698,7 @@ export default function App() {
           puedeCerrar={Boolean(operarioActivo)}
           onSeleccionar={handleSeleccionarOperario}
           onCerrar={() => setModalOperarioAbierto(false)}
+          onIrAOficina={() => navegarA('/oficina')}
         />
       ) : null}
 

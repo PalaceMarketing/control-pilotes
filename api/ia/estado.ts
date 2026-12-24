@@ -1,3 +1,14 @@
+const CORS_HEADERS = {
+  'Cache-Control': 'no-store',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
+export function OPTIONS(): Response {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export function GET(): Response {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const modelo = (
@@ -11,9 +22,7 @@ export function GET(): Response {
       modoApi: 'sync',
     },
     {
-      headers: {
-        'Cache-Control': 'no-store',
-      },
+      headers: CORS_HEADERS,
     }
   );
 }
