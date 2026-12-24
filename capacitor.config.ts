@@ -10,7 +10,14 @@ const config: CapacitorConfig = {
     webContentsDebuggingEnabled: false,
   },
   server: {
+    url: 'https://control-pilotes.vercel.app',
+    cleartext: false,
     androidScheme: 'https',
+    errorPath: 'offline.html',
+    allowNavigation: [
+      'control-pilotes.vercel.app',
+      '*.vercel-storage.com',
+    ],
   },
 };
 

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>PILOTAR — Sin conexión</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: #0f172a;
+        color: #f8fafc;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .card {
+        width: 100%;
+        max-width: 380px;
+        background: #ffffff;
+        color: #0f172a;
+        border-radius: 24px;
+        padding: 28px 24px;
+        text-align: center;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+      }
+      .badge {
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: #f59e0b;
+        color: #0f172a;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 14px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 10px 0 22px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #475569;
+      }
+      button {
+        width: 100%;
+        height: 48px;
+        border: none;
+        border-radius: 14px;
+        background: #f59e0b;
+        color: #0f172a;
+        font-size: 15px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      button:active {
+        transform: scale(0.98);
+      }
+      .hint {
+        margin-top: 14px;
+        font-size: 12px;
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge" aria-hidden="true">
+        <svg
+          width="30"
+          height="30"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <circle cx="12" cy="12" r="7" />
+          <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+        </svg>
+      </div>
+      <h1>Sin señal en obra</h1>
+      <p>
+        PILOTAR necesita conexión a internet (4G o Wi-Fi) para cargar la última
+        versión del plano y sincronizar con oficina.
+      </p>
+      <button type="button" onclick="reintentar()">Reintentar conexión</button>
+      <div class="hint">Se volverá a conectar automáticamente al recuperar señal.</div>
+    </main>
+    <script>
+      const APP_URL = 'https://control-pilotes.vercel.app/';
+      function reintentar() {
+        window.location.replace(APP_URL);
+      }
+      window.addEventListener('online', reintentar);
+    </script>
+  </body>
+</html>
